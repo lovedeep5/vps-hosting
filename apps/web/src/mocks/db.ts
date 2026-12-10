@@ -345,13 +345,13 @@ export function getJob(d: Db, id: string): Job {
 
 // ---- mutations ---------------------------------------------------------------
 
-export function createInstance(d: Db, now: number, input: CreateInstanceInput): Instance {
+export function createInstance(d: Db, now: number, input: CreateInstanceInput, pricing?: { sizes: Size[]; trialDays: number }): Instance {
   const app = mockCatalog.find((a) => a.id === input.appId);
   if (!app || app.license.commercialHosting !== "yes") throw new Error("That app cannot be installed.");
   const name = input.name.trim().toLowerCase();
   if (!/^[a-z][a-z0-9-]{1,30}[a-z0-9]$/.test(name)) throw new Error("Use 3-32 lowercase letters, numbers and dashes.");
   if (d.instances.some((i) => i.name === name)) throw new Error(`You already have an instance called ${name}.`);
-  const size = SIZES.find((s) => s.id === input.size) ?? SIZES[0];
+  const size = (pricing?.sizes ?? SIZES).find((s) => s.id === input.size) ?? SIZES[0];
   const region = REGIONS.find((r) => r.code === input.region) ?? REGIONS[0];
   const id = `ins_${d.seq++}`;
   const domain = `${name}.${ORDER_OPTIONS.baseDomain}`;
@@ -369,7 +369,7 @@ export function createInstance(d: Db, now: number, input: CreateInstanceInput): 
     health: "unknown",
     monthlyPrice: size.price,
     createdAt: iso(now),
-    trialEndsAt: iso(now + ORDER_OPTIONS.trialDays * day),
+    trialEndsAt: (pricing?.trialDays ?? ORDER_OPTIONS.trialDays) > 0 ? iso(now + (pricing?.trialDays ?? ORDER_OPTIONS.trialDays) * day) : undefined,
   };
   d.instances.push(inst);
   d.backups[id] = [];

@@ -120,6 +120,8 @@ export interface Account {
   id: string;
   name: string;
   email: string;
+  /** staff see the Admin area */
+  role: "user" | "admin";
 }
 
 /** Whether the app's license lets us sell it as a hosted service. Only "yes" can be installed (PLAN.md section 5). */
@@ -302,4 +304,88 @@ export interface Session {
   /** ISO */
   lastActiveAt: string;
   current: boolean;
+}
+
+// ---- admin ---------------------------------------------------------------------
+
+export interface AdminUser {
+  id: string;
+  name: string;
+  email: string;
+  country: string;
+  /** ISO */
+  createdAt: string;
+  lastSeenAt: string;
+  status: "active" | "trial" | "suspended" | "past_due";
+  instances: number;
+  /** monthly revenue from this user, minor units */
+  mrr: number;
+}
+
+export interface AdminInstance {
+  id: string;
+  name: string;
+  appId: string;
+  appName: string;
+  appVersion: string;
+  size: SizeId;
+  region: string; // Region.code
+  status: InstanceStatus;
+  health: Health;
+  ownerId: string;
+  ownerEmail: string;
+  /** provider server id, e.g. "hz-48213977" */
+  serverId: string;
+  ipv4: string;
+  agentVersion: string;
+  /** ISO time of the agent's last heartbeat */
+  agentSeenAt: string;
+  createdAt: string;
+  monthlyPrice: number;
+}
+
+export type AdminJobKind = "provision" | "update" | "backup" | "restore" | "dns" | "delete" | "billing-sync";
+
+export interface AdminJob {
+  id: string;
+  kind: AdminJobKind;
+  status: "queued" | "running" | "done" | "failed";
+  instanceName?: string;
+  ownerEmail?: string;
+  attempts: number;
+  maxAttempts: number;
+  /** ISO */
+  createdAt: string;
+  durationMs?: number;
+  error?: string;
+}
+
+export interface AdminApp extends CatalogApp {
+  /** visible and orderable by customers; only possible when license.commercialHosting is "yes" */
+  enabled: boolean;
+  installs: number;
+}
+
+export interface PricingConfig {
+  currency: string;
+  sizes: (Size & { enabled: boolean })[];
+  regions: (Region & { enabled: boolean })[];
+  trialDays: number;
+}
+
+export interface AdminStats {
+  mrr: number;
+  mrrChange: number; // percent vs last month
+  activeInstances: number;
+  users: number;
+  signups30d: number;
+  trialConversion: number; // percent
+  churn30d: number; // percent
+  jobFailureRate7d: number; // percent
+  /** last 12 months, oldest first, minor units */
+  mrrHistory: { month: string; mrr: number }[];
+  /** last 12 weeks, oldest first */
+  signupsWeekly: number[];
+  byApp: { name: string; count: number }[];
+  byRegion: { name: string; count: number }[];
 }

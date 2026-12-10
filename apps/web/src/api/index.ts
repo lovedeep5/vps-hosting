@@ -1,10 +1,17 @@
 // One function per endpoint. Each returns the same typed promise in mock and real mode.
 // Stores call these; components never do. Going live = fill in the http() side only.
 import { http, mock, USE_MOCKS } from "./client";
-import { mockAccount, mockActivity, mockCatalog, mockEmptyUsage, mockUsage } from "@/mocks/data";
+import { mockAccount, mockActivity, mockEmptyUsage, mockUsage } from "@/mocks/data";
 import * as acct from "@/mocks/account";
+import * as admin from "@/mocks/admin";
 import * as db from "@/mocks/db";
 import type {
+  AdminApp,
+  AdminInstance,
+  AdminJob,
+  AdminStats,
+  AdminUser,
+  PricingConfig,
   Account,
   AccountSettings,
   AuthStep,
@@ -28,6 +35,13 @@ import type {
 
 const enc = encodeURIComponent;
 
+/** Copy of `o` without `keys` (mock side: strip admin-only fields). */
+function without<T extends object, K extends keyof T>(o: T, ...keys: K[]): Omit<T, K> {
+  const c = { ...o };
+  for (const k of keys) delete c[k];
+  return c;
+}
+
 export const instancesApi = {
   list: (): Promise<Instance[]> =>
     USE_MOCKS ? mock(({ scenario, now }) => (scenario === "empty" ? [] : db.getDb(now).instances)) : http("/instances"),
@@ -42,7 +56,9 @@ export const instancesApi = {
 
   /** Orders a new instance. In production this goes through checkout first; resolves with the instance in "provisioning". */
   create: (input: CreateInstanceInput): Promise<Instance> =>
-    USE_MOCKS ? mock(({ now }) => db.createInstance(db.getDb(now), now, input)) : http("/instances", { method: "POST", body: JSON.stringify(input) }),
+    USE_MOCKS
+      ? mock(({ now }) => db.createInstance(db.getDb(now), now, input, admin.getAdminDb(now).pricing))
+      : http("/instances", { method: "POST", body: JSON.stringify(input) }),
 
   /** Deletes the server and its backups. Cannot be undone. */
   remove: (id: string): Promise<void> =>
@@ -106,11 +122,32 @@ export const jobsApi = {
 export const appsApi = {
   /** Every app in the catalog, including ones not yet installable (check license.commercialHosting). */
   list: (): Promise<CatalogApp[]> =>
-    USE_MOCKS ? mock(({ scenario }) => (scenario === "empty" ? [] : mockCatalog)) : http("/apps"),
+    USE_MOCKS
+      ? mock(({ scenario, now }) => {
+          if (scenario === "empty") return [];
+          // customers see enabled apps, plus apps still waiting on a license as "not available yet"
+          const { apps, pricing } = admin.getAdminDb(now);
+          return apps
+            .filter((a) => a.enabled || a.license.commercialHosting === "pending")
+            .map((a) => without(a, "enabled", "installs"))
+            .map((app) => ({ ...app, fromPrice: pricing.sizes.find((s) => s.id === app.minSize)?.price ?? app.fromPrice }));
+        })
+      : http("/apps"),
 };
 
 export const orderApi = {
-  options: (): Promise<OrderOptions> => (USE_MOCKS ? mock(() => db.ORDER_OPTIONS) : http("/order/options")),
+  options: (): Promise<OrderOptions> =>
+    USE_MOCKS
+      ? mock(({ now }) => {
+          const p = admin.getAdminDb(now).pricing;
+          return {
+            ...db.ORDER_OPTIONS,
+            sizes: p.sizes.filter((s) => s.enabled).map((s) => without(s, "enabled")),
+            regions: p.regions.filter((r) => r.enabled).map((r) => without(r, "enabled")),
+            trialDays: p.trialDays,
+          };
+        })
+      : http("/order/options"),
 };
 
 export const usageApi = {
@@ -198,3 +235,31 @@ export const settingsApi = {
 };
 
 export { ApiError, USE_MOCKS } from "./client";
+
+// ---- admin (staff only; the real API checks the role) -------------------------------
+
+export const adminApi = {
+  stats: (): Promise<AdminStats> => (USE_MOCKS ? mock(({ scenario, now }) => admin.stats(now, scenario === "empty")) : http("/admin/stats")),
+  users: (): Promise<AdminUser[]> =>
+    USE_MOCKS ? mock(({ scenario, now }) => (scenario === "empty" ? [] : admin.getAdminDb(now).users)) : http("/admin/users"),
+  setUserSuspended: (id: string, suspended: boolean): Promise<AdminUser[]> =>
+    USE_MOCKS
+      ? mock(({ now }) => admin.setUserStatus(now, id, suspended))
+      : http(`/admin/users/${enc(id)}/${suspended ? "suspend" : "unsuspend"}`, { method: "POST" }),
+  instances: (): Promise<AdminInstance[]> =>
+    USE_MOCKS ? mock(({ scenario, now }) => (scenario === "empty" ? [] : admin.getAdminDb(now).instances)) : http("/admin/instances"),
+  jobs: (): Promise<AdminJob[]> =>
+    USE_MOCKS ? mock(({ scenario, now }) => (scenario === "empty" ? [] : admin.getAdminDb(now).jobs)) : http("/admin/jobs"),
+  retryJob: (id: string): Promise<AdminJob[]> =>
+    USE_MOCKS ? mock(({ now }) => admin.retryJob(now, id)) : http(`/admin/jobs/${enc(id)}/retry`, { method: "POST" }),
+  cancelJob: (id: string): Promise<AdminJob[]> =>
+    USE_MOCKS ? mock(({ now }) => admin.cancelJob(now, id)) : http(`/admin/jobs/${enc(id)}`, { method: "DELETE" }),
+  apps: (): Promise<AdminApp[]> => (USE_MOCKS ? mock(({ now }) => admin.getAdminDb(now).apps) : http("/admin/apps")),
+  setAppEnabled: (id: string, enabled: boolean): Promise<AdminApp[]> =>
+    USE_MOCKS
+      ? mock(({ now }) => admin.setAppEnabled(now, id, enabled))
+      : http(`/admin/apps/${enc(id)}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
+  pricing: (): Promise<PricingConfig> => (USE_MOCKS ? mock(({ now }) => admin.getAdminDb(now).pricing) : http("/admin/pricing")),
+  savePricing: (p: PricingConfig): Promise<PricingConfig> =>
+    USE_MOCKS ? mock(({ now }) => admin.savePricing(now, p)) : http("/admin/pricing", { method: "PUT", body: JSON.stringify(p) }),
+};

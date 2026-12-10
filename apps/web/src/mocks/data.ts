@@ -58,7 +58,7 @@ export function mockEmptyUsage(now: number): UsageSummary {
 }
 
 
-export const mockAccount: Account = { id: "usr_1", name: "Lovedeep", email: "you@example.com" };
+export const mockAccount: Account = { id: "usr_1", name: "Lovedeep", email: "you@example.com", role: "admin" };
 
 export const mockCatalog: CatalogApp[] = [
   {

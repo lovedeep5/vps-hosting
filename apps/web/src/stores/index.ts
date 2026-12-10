@@ -1,5 +1,6 @@
 // Zustand stores: the only data source for components.
 import {
+  adminApi,
   accountApi,
   activityApi,
   authApi,
@@ -15,6 +16,12 @@ import {
   usageApi,
 } from "@/api";
 import type {
+  AdminApp,
+  AdminInstance,
+  AdminJob,
+  AdminStats,
+  AdminUser,
+  PricingConfig,
   Account,
   AccountSettings,
   Session,
@@ -197,3 +204,27 @@ export const useSessions = createResource<Session[], { revoke: (id: string) => P
     revokeOthers: async () => set({ data: await settingsApi.revokeOthers() }),
   }),
 );
+
+// ---- admin ------------------------------------------------------------------------------
+
+export const useAdminStats = createResource<AdminStats>(adminApi.stats);
+export const useAdminUsers = createResource<AdminUser[], { setSuspended: (id: string, s: boolean) => Promise<void> }>(adminApi.users, (set) => ({
+  setSuspended: async (id, s) => {
+    set({ data: await adminApi.setUserSuspended(id, s) });
+    useAdminInstances.getState().load();
+  },
+}));
+export const useAdminInstances = createResource<AdminInstance[]>(adminApi.instances);
+export const useAdminJobs = createResource<AdminJob[], { retry: (id: string) => Promise<void>; cancel: (id: string) => Promise<void> }>(
+  adminApi.jobs,
+  (set) => ({
+    retry: async (id) => set({ data: await adminApi.retryJob(id) }),
+    cancel: async (id) => set({ data: await adminApi.cancelJob(id) }),
+  }),
+);
+export const useAdminApps = createResource<AdminApp[], { setEnabled: (id: string, on: boolean) => Promise<void> }>(adminApi.apps, (set) => ({
+  setEnabled: async (id, on) => set({ data: await adminApi.setAppEnabled(id, on) }),
+}));
+export const usePricing = createResource<PricingConfig, { save: (p: PricingConfig) => Promise<void> }>(adminApi.pricing, (set) => ({
+  save: async (p) => set({ data: await adminApi.savePricing(p) }),
+}));

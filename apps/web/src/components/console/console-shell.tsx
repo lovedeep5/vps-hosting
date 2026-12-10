@@ -9,13 +9,13 @@ import { ThemeToggle } from "@/components/shell/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/toaster";
 import { cn } from "@/lib/utils";
-import { titleFor } from "./nav";
+import { titleFor, type Area } from "./nav";
 import { Sidebar } from "./sidebar";
 
 const iconBtn = cn(buttonVariants({ variant: "icon", size: "icon" }), "size-10");
 
 /** App shell for the console: fixed sidebar on desktop, drawer below 980px, sticky top bar. */
-export function ConsoleShell({ children }: { children: React.ReactNode }) {
+export function ConsoleShell({ children, area = "console" }: { children: React.ReactNode; area?: Area }) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -27,7 +27,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-dvh">
-      <Sidebar className="sticky top-0 h-dvh w-[248px] shrink-0 max-[980px]:hidden" />
+      <Sidebar area={area} className="sticky top-0 h-dvh w-[248px] shrink-0 max-[980px]:hidden" />
 
       <AnimatePresence>
         {open && (
@@ -46,7 +46,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
               exit={{ x: "-100%" }}
               transition={{ duration: 0.45, ease: EASE_OUT }}
             >
-              <Sidebar className="h-full" onNavigate={() => setOpen(false)} />
+              <Sidebar area={area} className="h-full" onNavigate={() => setOpen(false)} />
               <button type="button" aria-label="Close menu" onClick={() => setOpen(false)} className={cn(iconBtn, "absolute top-3 right-3")}>
                 <X strokeWidth={1.6} />
               </button>
@@ -61,14 +61,14 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
             <Menu strokeWidth={1.6} />
           </button>
           <Suspense fallback={<span />}>
-            <Title />
+            <Title area={area} />
           </Suspense>
           <button
             type="button"
             className="ml-auto flex h-10 w-[min(340px,40vw)] items-center gap-2.5 border border-line px-3 text-sm text-dim transition-colors hover:border-paper max-[640px]:hidden"
           >
             <Search strokeWidth={1.6} className="size-4" />
-            <span className="flex-1 text-left">Search instances and apps</span>
+            <span className="flex-1 text-left">{area === "admin" ? "Search users and instances" : "Search instances and apps"}</span>
             <kbd className="border border-line px-1.5 font-mono text-[11px]">/</kbd>
           </button>
           <button type="button" aria-label="Search" className={cn(iconBtn, "ml-auto min-[641px]:hidden")}>
@@ -87,11 +87,11 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Title() {
+function Title({ area }: { area: Area }) {
   return (
     <p className="caps truncate text-dim">
-      <span className="max-[640px]:hidden">Console / </span>
-      {titleFor(usePathname())}
+      <span className="max-[640px]:hidden">{area === "admin" ? "Admin" : "Console"} / </span>
+      {titleFor(area, usePathname())}
     </p>
   );
 }

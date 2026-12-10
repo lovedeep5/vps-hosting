@@ -57,7 +57,7 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [x] U.5 Billing: per month, next invoice, payment method, trial notices, per-instance lines, invoices (paid / due / failed); payment portal is a stub until Stripe
 - [x] U.6 Auth screens (`/login`, `/signup`, `/forgot-password`): Google, email + password, emailed 6-digit code for sign-up and two-step sign-in, code-based reset. Mock flows mirror Clerk custom flows. Mock rules: password `wrongpass` fails, code `000000` is rejected, `taken@example.com` is already registered
 - [x] U.7 Account settings (`/dashboard/settings`): profile and time zone, password, two-step sign-in setup, signed-in devices, email notifications, delete account (blocked while instances exist); sign out in the sidebar
-- [ ] U.8 Admin screens (users, instances, jobs, catalog, pricing, analytics)
+- [x] U.8 Admin screens at `/admin` (staff only, own sidebar, "Admin" in the console nav for admins): overview (MRR, signups, instances by app and region, failed jobs), users (filter, search, suspend/unsuspend, "view as" stub), instances (filter by state and app, agent version and heartbeat), jobs (retry failed, cancel queued), catalog (on/off, only when the license allows hosting), pricing (size prices, regions, trial days; customer catalog and order form follow it)
 - [ ] U.9 UI review pass: both themes, mobile, reduced motion, accessibility
 
 **Phase 0: Foundations**

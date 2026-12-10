@@ -1,33 +1,98 @@
-import { Boxes, CreditCard, LayoutGrid, Server, Settings, type LucideIcon } from "lucide-react";
+import {
+  ArrowLeftRight,
+  BarChart3,
+  Boxes,
+  CreditCard,
+  LayoutGrid,
+  ListChecks,
+  Server,
+  Settings,
+  Shield,
+  Tags,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
 
 export const BASE = "/dashboard";
+export const ADMIN = "/admin";
+
+export type Area = "console" | "admin";
 
 export interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
   match: (path: string) => boolean;
+  /** live count next to the label */
+  badge?: "instances" | "failedJobs";
+  /** only shown to staff */
+  adminOnly?: boolean;
 }
 
-export const NAV: { section: string; items: NavItem[] }[] = [
-  {
-    section: "Console",
-    items: [
-      { href: BASE, label: "Overview", icon: LayoutGrid, match: (p) => p === BASE },
-      { href: `${BASE}/instances`, label: "Instances", icon: Server, match: (p) => p.startsWith(`${BASE}/instances`) },
-      { href: `${BASE}/apps`, label: "Apps", icon: Boxes, match: (p) => p.startsWith(`${BASE}/apps`) || p.startsWith(`${BASE}/new`) },
-      { href: `${BASE}/billing`, label: "Billing", icon: CreditCard, match: (p) => p.startsWith(`${BASE}/billing`) },
+export interface AreaConfig {
+  home: string;
+  /** shown after the logo */
+  tag?: string;
+  cta?: { href: string; label: string };
+  nav: { section: string; items: NavItem[] }[];
+}
+
+const under = (base: string) => (p: string) => p.startsWith(base);
+
+export const AREAS: Record<Area, AreaConfig> = {
+  console: {
+    home: BASE,
+    cta: { href: `${BASE}/apps`, label: "New instance" },
+    nav: [
+      {
+        section: "Console",
+        items: [
+          { href: BASE, label: "Overview", icon: LayoutGrid, match: (p) => p === BASE },
+          { href: `${BASE}/instances`, label: "Instances", icon: Server, match: under(`${BASE}/instances`), badge: "instances" },
+          { href: `${BASE}/apps`, label: "Apps", icon: Boxes, match: (p) => p.startsWith(`${BASE}/apps`) || p.startsWith(`${BASE}/new`) },
+          { href: `${BASE}/billing`, label: "Billing", icon: CreditCard, match: under(`${BASE}/billing`) },
+        ],
+      },
+      {
+        section: "Account",
+        items: [
+          { href: `${BASE}/settings`, label: "Settings", icon: Settings, match: under(`${BASE}/settings`) },
+          { href: ADMIN, label: "Admin", icon: Shield, match: () => false, adminOnly: true },
+        ],
+      },
     ],
   },
-  {
-    section: "Account",
-    items: [{ href: `${BASE}/settings`, label: "Settings", icon: Settings, match: (p) => p.startsWith(`${BASE}/settings`) }],
+  admin: {
+    home: ADMIN,
+    tag: "Admin",
+    nav: [
+      {
+        section: "Platform",
+        items: [
+          { href: ADMIN, label: "Overview", icon: BarChart3, match: (p) => p === ADMIN },
+          { href: `${ADMIN}/users`, label: "Users", icon: Users, match: under(`${ADMIN}/users`) },
+          { href: `${ADMIN}/instances`, label: "Instances", icon: Server, match: under(`${ADMIN}/instances`) },
+          { href: `${ADMIN}/jobs`, label: "Jobs", icon: ListChecks, match: under(`${ADMIN}/jobs`), badge: "failedJobs" },
+        ],
+      },
+      {
+        section: "Configure",
+        items: [
+          { href: `${ADMIN}/catalog`, label: "Catalog", icon: Boxes, match: under(`${ADMIN}/catalog`) },
+          { href: `${ADMIN}/pricing`, label: "Pricing", icon: Tags, match: under(`${ADMIN}/pricing`) },
+        ],
+      },
+      {
+        section: "Switch",
+        items: [{ href: BASE, label: "Customer console", icon: ArrowLeftRight, match: () => false }],
+      },
+    ],
   },
-];
+};
 
 /** Title for the top bar, from the current path. */
-export function titleFor(path: string | null): string {
+export function titleFor(area: Area, path: string | null): string {
   if (!path) return "";
-  for (const g of NAV) for (const i of g.items) if (i.match(path)) return i.label;
-  return "Console";
+  for (const g of AREAS[area].nav) for (const i of g.items) if (i.match(path)) return i.label;
+  return area === "admin" ? "Admin" : "Console";
 }
