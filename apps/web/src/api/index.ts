@@ -2,9 +2,14 @@
 // Stores call these; components never do. Going live = fill in the http() side only.
 import { http, mock, USE_MOCKS } from "./client";
 import { mockAccount, mockActivity, mockCatalog, mockEmptyUsage, mockUsage } from "@/mocks/data";
+import * as acct from "@/mocks/account";
 import * as db from "@/mocks/db";
 import type {
   Account,
+  AccountSettings,
+  AuthStep,
+  Session,
+  SignUpInput,
   ActivityEvent,
   Backup,
   BillingDetails,
@@ -142,7 +147,54 @@ export const activityApi = {
 };
 
 export const accountApi = {
-  me: (): Promise<Account> => (USE_MOCKS ? mock(() => mockAccount) : http("/me")),
+  me: (): Promise<Account> =>
+    USE_MOCKS ? mock(() => ({ ...mockAccount, name: acct.getSettings().name, email: acct.getSettings().email })) : http("/me"),
+};
+
+// Auth maps onto Clerk custom flows when live (signIn.create, signUp.create, prepare/attemptVerification,
+// reset_password_email_code). Only this block changes then.
+export const authApi = {
+  signIn: (email: string, password: string): Promise<AuthStep> =>
+    USE_MOCKS ? mock(() => acct.signIn(email, password)) : http("/auth/sign-in", { method: "POST", body: JSON.stringify({ email, password }) }),
+  /** Redirects to Google; resolves when the mock "returns". */
+  google: (): Promise<AuthStep> => (USE_MOCKS ? mock(() => ({ next: "done" as const })) : http("/auth/google", { method: "POST" })),
+  signUp: (input: SignUpInput): Promise<AuthStep> =>
+    USE_MOCKS ? mock(() => acct.signUp(input)) : http("/auth/sign-up", { method: "POST", body: JSON.stringify(input) }),
+  /** Checks the 6-digit code emailed for sign-up or two-factor sign-in. */
+  verify: (email: string, code: string): Promise<void> =>
+    USE_MOCKS ? mock(() => acct.checkCode(code)) : http("/auth/verify", { method: "POST", body: JSON.stringify({ email, code }) }),
+  resendCode: (email: string): Promise<void> =>
+    USE_MOCKS ? mock(() => undefined) : http("/auth/resend", { method: "POST", body: JSON.stringify({ email }) }),
+  /** Emails a reset code. Always resolves, so it does not reveal whether the email has an account. */
+  forgotPassword: (email: string): Promise<void> =>
+    USE_MOCKS ? mock(() => undefined) : http("/auth/forgot", { method: "POST", body: JSON.stringify({ email }) }),
+  resetPassword: (email: string, code: string, password: string): Promise<void> =>
+    USE_MOCKS ? mock(() => acct.resetPassword(code, password)) : http("/auth/reset", { method: "POST", body: JSON.stringify({ email, code, password }) }),
+  signOut: (): Promise<void> => (USE_MOCKS ? mock(() => undefined) : http("/auth/sign-out", { method: "POST" })),
+};
+
+export const settingsApi = {
+  get: (): Promise<AccountSettings> => (USE_MOCKS ? mock(() => acct.getSettings()) : http("/me/settings")),
+  updateProfile: (patch: Partial<Pick<AccountSettings, "name" | "email" | "timezone">>): Promise<AccountSettings> =>
+    USE_MOCKS ? mock(() => acct.updateProfile(patch)) : http("/me/settings", { method: "PATCH", body: JSON.stringify(patch) }),
+  changePassword: (current: string, next: string): Promise<void> =>
+    USE_MOCKS ? mock(() => acct.changePassword(current, next)) : http("/me/password", { method: "POST", body: JSON.stringify({ current, next }) }),
+  /** Turning on needs the 6-digit code from the authenticator app. */
+  setTwoFactor: (on: boolean, code?: string): Promise<AccountSettings> =>
+    USE_MOCKS ? mock(() => acct.setTwoFactor(on, code)) : http("/me/two-factor", { method: "POST", body: JSON.stringify({ on, code }) }),
+  setNotifications: (n: AccountSettings["notifications"]): Promise<AccountSettings> =>
+    USE_MOCKS ? mock(() => acct.setNotifications(n)) : http("/me/notifications", { method: "PUT", body: JSON.stringify(n) }),
+  sessions: (): Promise<Session[]> => (USE_MOCKS ? mock(({ now }) => acct.getSessions(now)) : http("/me/sessions")),
+  revokeSession: (id: string): Promise<Session[]> =>
+    USE_MOCKS ? mock(({ now }) => acct.revokeSession(now, id)) : http(`/me/sessions/${enc(id)}`, { method: "DELETE" }),
+  revokeOthers: (): Promise<Session[]> => (USE_MOCKS ? mock(({ now }) => acct.revokeOthers(now)) : http("/me/sessions", { method: "DELETE" })),
+  /** Deletes the account. Fails while instances exist. */
+  deleteAccount: (): Promise<void> =>
+    USE_MOCKS
+      ? mock(({ now }) => {
+          if (db.getDb(now).instances.length) throw new Error("Delete your instances first.");
+        })
+      : http("/me", { method: "DELETE" }),
 };
 
 export { ApiError, USE_MOCKS } from "./client";

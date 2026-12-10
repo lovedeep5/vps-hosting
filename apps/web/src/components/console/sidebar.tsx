@@ -1,14 +1,14 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { LogOut, Plus } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useEffect } from "react";
 import { Logo } from "@/components/shell/logo";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { useAccount, useInstances } from "@/stores";
+import { auth, useAccount, useInstances } from "@/stores";
 import { describe } from "@/components/dashboard/status";
 import { BASE, NAV } from "./nav";
 
@@ -99,6 +99,7 @@ function Links({ path, onNavigate }: { path: string | null; onNavigate?: () => v
 }
 
 function AccountBlock() {
+  const router = useRouter();
   const account = useAccount((s) => s.data);
   const load = useAccount((s) => s.load);
   useEffect(() => void load(), [load]);
@@ -110,12 +111,26 @@ function AccountBlock() {
     .toUpperCase();
 
   return (
-    <Link href={`${BASE}/settings`} className="flex items-center gap-3 border-t border-line px-5 py-4 transition-colors hover:bg-raised">
-      <span className="grid size-9 shrink-0 place-items-center bg-paper font-mono text-xs font-semibold text-ink">{initials ?? ""}</span>
-      <span className="min-w-0">
-        <span className="block truncate text-sm font-semibold">{account?.name ?? "…"}</span>
-        <span className="block truncate text-xs text-dim">{account?.email ?? ""}</span>
-      </span>
-    </Link>
+    <div className="flex items-center border-t border-line">
+      <Link href={`${BASE}/settings`} className="flex min-w-0 flex-1 items-center gap-3 px-5 py-4 transition-colors hover:bg-raised">
+        <span className="grid size-9 shrink-0 place-items-center bg-paper font-mono text-xs font-semibold text-ink">{initials ?? ""}</span>
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-semibold">{account?.name ?? "Account"}</span>
+          <span className="block truncate text-xs text-dim">{account?.email ?? ""}</span>
+        </span>
+      </Link>
+      <button
+        type="button"
+        aria-label="Sign out"
+        title="Sign out"
+        onClick={async () => {
+          await auth.signOut().catch(() => undefined);
+          router.push("/login");
+        }}
+        className="mr-3 grid size-9 shrink-0 place-items-center text-dim transition-colors hover:bg-raised hover:text-paper"
+      >
+        <LogOut strokeWidth={1.6} className="size-4" />
+      </button>
+    </div>
   );
 }

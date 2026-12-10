@@ -55,8 +55,8 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [x] U.3 New instance: console catalog (categories, search) + order page (size, region, name, summary, trial). Mock data layer for everything after it: in-memory mock DB with jobs (setup, update, restore, backup) that progress over time
 - [x] U.4 Instance detail: overview (meters, requests, details), backups (back up now, restore with safety backup), environment (managed + user vars, secrets, save and restart), domains (add, DNS record, check, remove), logs (level filter, search), settings (delete with type-to-confirm); update flow and live job progress (setup, update, restore, backup)
 - [x] U.5 Billing: per month, next invoice, payment method, trial notices, per-instance lines, invoices (paid / due / failed); payment portal is a stub until Stripe
-- [ ] U.6 Auth screens: signup, login, forgot password
-- [ ] U.7 Account and profile settings
+- [x] U.6 Auth screens (`/login`, `/signup`, `/forgot-password`): Google, email + password, emailed 6-digit code for sign-up and two-step sign-in, code-based reset. Mock flows mirror Clerk custom flows. Mock rules: password `wrongpass` fails, code `000000` is rejected, `taken@example.com` is already registered
+- [x] U.7 Account settings (`/dashboard/settings`): profile and time zone, password, two-step sign-in setup, signed-in devices, email notifications, delete account (blocked while instances exist); sign out in the sidebar
 - [ ] U.8 Admin screens (users, instances, jobs, catalog, pricing, analytics)
 - [ ] U.9 UI review pass: both themes, mobile, reduced motion, accessibility
 

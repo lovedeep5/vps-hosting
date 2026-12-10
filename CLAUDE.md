@@ -23,8 +23,9 @@ Self-serve marketplace: user picks an app + server size, pays, we provision a de
 
 ## Files
 - `apps/web/`: the Next.js app (pnpm + Turborepo monorepo; `pnpm dev` / `build` / `lint` / `typecheck` from the root or the app). Next 16 has breaking changes: read `apps/web/AGENTS.md` and the docs in `node_modules/next/dist/docs/` before using a Next API.
-  - `src/types` (domain contract), `src/mocks` (only api/ imports it), `src/api` (mock vs real in `client.ts`), `src/stores` (Zustand, `createResource`), `src/components/{ui,shell,console,dashboard,apps,globe,motion,dev}`.
-  - The customer console lives at `/dashboard` (`app/dashboard`, shell and pages in `components/console`). `/` and `/apps` (top-nav layout in `app/(console)`) are kept as marketing-site drafts; build new screens in the console.
+  - `src/types` (domain contract), `src/mocks` (only api/ imports it), `src/api` (mock vs real in `client.ts`), `src/stores` (Zustand, `createResource`), `src/components/{ui,shell,console,auth,dashboard,apps,globe,motion,dev}`.
+  - The customer console lives at `/dashboard` (`app/dashboard`, shell and pages in `components/console`). `/` and `/apps` (top-nav layout in `app/(console)`) are kept as marketing-site drafts; build new screens in the console. Auth screens live in `app/(auth)` (`/login`, `/signup`, `/forgot-password`).
+  - Mock data: `mocks/db.ts` (in-memory DB with time-based jobs, reset on reload), `mocks/account.ts` (auth + settings), `mocks/data.ts` (catalog, usage, activity).
   - Dev mock panel (bottom left) switches normal / empty / error / slow; every screen must handle all four.
 - `style-guide-v4.html`: the approved style guide (single file, hash routes). Design reference for screens not yet built in the app.
 - `vendor/`: motion.js (Motion 12), fonts (TASA Orbiter, Geist Mono), world.js (map data).

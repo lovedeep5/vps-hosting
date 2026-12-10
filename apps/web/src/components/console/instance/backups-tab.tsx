@@ -6,7 +6,7 @@ import { StatusTag, type Tone } from "@/components/dashboard/status";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { dayTime } from "@/lib/format";
+import { dayTime, dayTimeInline } from "@/lib/format";
 import { errText, IDLE, instanceActions, toast, useBackups } from "@/stores";
 import type { Backup, Instance } from "@/types";
 import { LoadError } from "@/components/shell/load-error";
@@ -126,7 +126,7 @@ export function BackupsTab({ i, now }: { i: Instance; now: number | null }) {
         {restoring && (
           <>
             <p>
-              {i.name} goes back to how it was {now ? dayTime(restoring.at, now).toLowerCase() : ""} ({i.appName} {restoring.appVersion}). Anything
+              {i.name} goes back to how it was {now ? dayTimeInline(restoring.at, now) : ""} ({i.appName} {restoring.appVersion}). Anything
               changed since then is replaced.
             </p>
             <p>We back up the current state first, so you can undo this. The app is offline for a few minutes.</p>

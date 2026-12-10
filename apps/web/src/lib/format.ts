@@ -42,6 +42,9 @@ export function dayTime(iso: string, now: number) {
   return `${shortDate(iso)} ${t}`;
 }
 
+/** dayTime for mid-sentence use: "today 03:00", "9 Dec 03:00" */
+export const dayTimeInline = (iso: string, now: number) => dayTime(iso, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase());
+
 /** "12 min", "3 h", "2 days" */
 export function duration(fromIso: string, now: number) {
   const m = Math.max(1, Math.round((now - new Date(fromIso).getTime()) / 60_000));

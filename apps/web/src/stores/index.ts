@@ -2,6 +2,8 @@
 import {
   accountApi,
   activityApi,
+  authApi,
+  settingsApi,
   appsApi,
   backupsApi,
   billingApi,
@@ -14,6 +16,8 @@ import {
 } from "@/api";
 import type {
   Account,
+  AccountSettings,
+  Session,
   ActivityEvent,
   Backup,
   BillingDetails,
@@ -30,7 +34,9 @@ import type {
   UsageSummary,
 } from "@/types";
 import { create } from "zustand";
-import { createKeyedResource, createResource } from "./resource";
+import { createKeyedResource, createResource, reloadAll as reloadAllStores } from "./resource";
+
+const reloadAllReset = () => void reloadAllStores({ reset: true });
 
 export { IDLE, reloadAll, type Entry, type LoadStatus } from "./resource";
 export { errText, toast, useToasts } from "./toast";
@@ -145,3 +151,49 @@ export const instanceActions = {
   },
   removeDomain: async (id: string, name: string) => useDomains.getState().put(id, await domainsApi.remove(id, name)),
 };
+
+// ---- auth (actions only; the session itself lives in the auth provider) ---------------
+
+export const auth = {
+  signIn: authApi.signIn,
+  google: authApi.google,
+  signUp: authApi.signUp,
+  verify: authApi.verify,
+  resendCode: authApi.resendCode,
+  forgotPassword: authApi.forgotPassword,
+  resetPassword: authApi.resetPassword,
+  signOut: async () => {
+    await authApi.signOut();
+    reloadAllReset();
+  },
+};
+
+// ---- account settings ------------------------------------------------------------------
+
+export const useSettings = createResource<
+  AccountSettings,
+  {
+    updateProfile: (patch: Partial<Pick<AccountSettings, "name" | "email" | "timezone">>) => Promise<void>;
+    setTwoFactor: (on: boolean, code?: string) => Promise<void>;
+    setNotifications: (n: AccountSettings["notifications"]) => Promise<void>;
+    changePassword: (current: string, next: string) => Promise<void>;
+    deleteAccount: () => Promise<void>;
+  }
+>(settingsApi.get, (set) => ({
+  updateProfile: async (patch) => {
+    set({ data: await settingsApi.updateProfile(patch) });
+    useAccount.getState().load();
+  },
+  setTwoFactor: async (on, code) => set({ data: await settingsApi.setTwoFactor(on, code) }),
+  setNotifications: async (n) => set({ data: await settingsApi.setNotifications(n) }),
+  changePassword: (current, next) => settingsApi.changePassword(current, next),
+  deleteAccount: () => settingsApi.deleteAccount(),
+}));
+
+export const useSessions = createResource<Session[], { revoke: (id: string) => Promise<void>; revokeOthers: () => Promise<void> }>(
+  settingsApi.sessions,
+  (set) => ({
+    revoke: async (id) => set({ data: await settingsApi.revokeSession(id) }),
+    revokeOthers: async () => set({ data: await settingsApi.revokeOthers() }),
+  }),
+);
