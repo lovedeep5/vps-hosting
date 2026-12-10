@@ -71,7 +71,7 @@ export function InstancesPage() {
     <>
       {title}
       <div className="flex flex-wrap items-center justify-between gap-4 border border-b-0 border-line px-4">
-        <div role="tablist" aria-label="Filter" className="flex max-w-full overflow-x-auto">
+        <div role="tablist" aria-label="Filter" className="flex max-w-full overflow-x-auto [scrollbar-width:none]">
           {FILTERS.map((f) => {
             const count = instances?.filter((i) => f.test(i, now)).length;
             const on = f.id === filter;

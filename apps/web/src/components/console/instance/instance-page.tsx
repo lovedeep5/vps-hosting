@@ -137,7 +137,7 @@ function Ready({ i }: { i: Instance }) {
       {!i.activeJob && i.health === "down" && i.status === "running" && <DownNotice i={i} />}
       {!i.activeJob && i.updateAvailable && <UpdateNotice i={i} />}
 
-      <div role="tablist" aria-label="Instance" className="mb-6 flex overflow-x-auto overflow-y-hidden border-b border-line">
+      <div role="tablist" aria-label="Instance" className="mb-6 flex overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]">
         {TABS.map((t) => {
           const on = t.id === tab;
           return (

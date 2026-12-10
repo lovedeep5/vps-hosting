@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { ConsolePlaceholder } from "@/components/console/placeholder";
+import { BillingPage } from "@/components/console/billing-page";
 
 export const metadata: Metadata = { title: "Billing" };
 
 export default function Page() {
-  return <ConsolePlaceholder title="Billing" step="U.5" what="Plan per instance, invoices and payment method." />;
+  return <BillingPage />;
 }
