@@ -21,7 +21,7 @@ Reference implementation: `style-guide-v4.html`. Match it; don't invent new patt
 | `--yellow` | oklch(.88 .18 96) | same | primary action fill, nav pill |
 | `--rind` `--watermelon` `--blueberry` `--dragonfruit` | .76 .15 155 / .67 .22 26 / .68 .18 255 / .72 .2 345 | same | status fills, app glyphs |
 | `--on` / `--on2` | #080808 / paper | same in both | text on yellow and fruit fills / light text on `--on` |
-| `--accent` `--ok` `--warn` `--bad` `--info` | = yellow/rind/yellow/watermelon/blueberry | darkened (L≈.52–.6) | accents used **as text or lines** (tags, focus ring, tab underline, chart lines) |
+| `--accent` `--ok` `--warn` `--bad` `--info` | = yellow/rind/yellow/watermelon/blueberry | darkened (L≈.5–.55, AA on light bg) | accents used **as text or lines** (tags, focus ring, tab underline, chart lines) |
 
 Rules:
 - Never hardcode colours; use tokens. Text on yellow/fruit is always `var(--on)`, never `--ink` (ink flips in light mode).

@@ -104,7 +104,7 @@ function Card({ app, index }: { app: CatalogApp; index: number }) {
   const ok = canInstall(app);
   const body = (
     <>
-      <AppGlyph glyph={app.glyph} color={app.color} size={48} />
+      <AppGlyph glyph={app.glyph} color={app.color} size={48} className={ok ? undefined : "opacity-45 grayscale"} />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="text-[18px]">{app.name}</h2>
@@ -139,7 +139,7 @@ function Card({ app, index }: { app: CatalogApp; index: number }) {
           {body}
         </Link>
       ) : (
-        <div className="flex h-full gap-4 p-5 opacity-70">{body}</div>
+        <div className="flex h-full gap-4 p-5">{body}</div>
       )}
     </motion.div>
   );

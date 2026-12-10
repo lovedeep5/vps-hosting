@@ -59,7 +59,7 @@ export function LogsTab({ i }: { i: Instance }) {
           <RefreshCw strokeWidth={1.6} className={entry.status === "loading" ? "animate-spin" : undefined} /> Refresh
         </Button>
       </div>
-      <div ref={box} className="h-[460px] overflow-auto border border-line bg-raised/40 p-4 font-mono text-[13px] leading-6">
+      <div ref={box} tabIndex={0} role="log" aria-label="Log output" className="h-[460px] overflow-auto outline-none focus-visible:border-highlight border border-line bg-raised/40 p-4 font-mono text-[13px] leading-6">
         {!entry.data ? (
           <div className="grid gap-2" aria-label="Loading">
             {Array.from({ length: 8 }, (_, n) => (
@@ -71,7 +71,7 @@ export function LogsTab({ i }: { i: Instance }) {
         ) : (
           lines.map((l, n) => (
             <div key={n} className="flex gap-4 whitespace-pre">
-              <span className="text-dim/70">{time(l.at)}</span>
+              <span className="text-dim">{time(l.at)}</span>
               <span className={cn("w-11 shrink-0 uppercase", COLOR[l.level])}>{l.level}</span>
               <span className={l.level === "info" ? undefined : COLOR[l.level]}>{l.message}</span>
             </div>

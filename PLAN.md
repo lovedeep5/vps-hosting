@@ -58,7 +58,7 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [x] U.6 Auth screens (`/login`, `/signup`, `/forgot-password`): Google, email + password, emailed 6-digit code for sign-up and two-step sign-in, code-based reset. Mock flows mirror Clerk custom flows. Mock rules: password `wrongpass` fails, code `000000` is rejected, `taken@example.com` is already registered
 - [x] U.7 Account settings (`/dashboard/settings`): profile and time zone, password, two-step sign-in setup, signed-in devices, email notifications, delete account (blocked while instances exist); sign out in the sidebar
 - [x] U.8 Admin screens at `/admin` (staff only, own sidebar, "Admin" in the console nav for admins): overview (MRR, signups, instances by app and region, failed jobs), users (filter, search, suspend/unsuspend, "view as" stub), instances (filter by state and app, agent version and heartbeat), jobs (retry failed, cancel queued), catalog (on/off, only when the license allows hosting), pricing (size prices, regions, trial days; customer catalog and order form follow it)
-- [ ] U.9 UI review pass: both themes, mobile, reduced motion, accessibility
+- [x] U.9 UI review pass: axe (WCAG 2.1 AA) clean on every route in both themes and with dialogs open; light-theme green/amber darkened to pass contrast; log viewer keyboard-scrollable; unavailable catalog apps no longer faded; skip-to-content link; mobile menu is a proper modal (focus in, Tab trapped, Escape, focus returns); no horizontal overflow at 390px on any route in normal/empty/error
 
 **Phase 0: Foundations**
 - 0.1 Repo, environments, CI/CD through Dokploy
