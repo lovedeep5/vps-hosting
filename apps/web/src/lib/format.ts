@@ -26,6 +26,11 @@ export function shortDate(iso: string) {
   return parseDate(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
+/** "8 Dec 2026" */
+export function longDate(iso: string) {
+  return parseDate(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
 /** "Today 03:00", "Yesterday 03:00", "4 Dec 03:00" */
 export function dayTime(iso: string, now: number) {
   const d = new Date(iso);

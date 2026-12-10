@@ -39,6 +39,10 @@ export const instancesApi = {
   create: (input: CreateInstanceInput): Promise<Instance> =>
     USE_MOCKS ? mock(({ now }) => db.createInstance(db.getDb(now), now, input)) : http("/instances", { method: "POST", body: JSON.stringify(input) }),
 
+  /** Deletes the server and its backups. Cannot be undone. */
+  remove: (id: string): Promise<void> =>
+    USE_MOCKS ? mock(({ now }) => db.deleteInstance(db.getDb(now), id)) : http(`/instances/${enc(id)}`, { method: "DELETE" }),
+
   /** Restarts the app and resolves with the instance's new state. */
   restart: (id: string): Promise<Instance> =>
     USE_MOCKS ? mock(({ now }) => db.restartInstance(db.getDb(now), id)) : http(`/instances/${enc(id)}/restart`, { method: "POST" }),

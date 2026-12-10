@@ -53,7 +53,7 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [x] U.2 App catalog + app detail
 - [x] U.2b Console at `/dashboard` (owner feedback: the U.1/U.2 pages read as web pages, not a dashboard). Own shell: sidebar, top bar, mobile drawer. Overview (alerts, key numbers, usage, health, instances, activity, billing) and Instances list (filters, search). The pages at `/` and `/apps` stay as drafts for the marketing site. Every later U step is built inside `/dashboard`.
 - [x] U.3 New instance: console catalog (categories, search) + order page (size, region, name, summary, trial). Mock data layer for everything after it: in-memory mock DB with jobs (setup, update, restore, backup) that progress over time
-- [ ] U.4 Instance detail: overview, backups, environment, domain, logs tabs; update flow
+- [x] U.4 Instance detail: overview (meters, requests, details), backups (back up now, restore with safety backup), environment (managed + user vars, secrets, save and restart), domains (add, DNS record, check, remove), logs (level filter, search), settings (delete with type-to-confirm); update flow and live job progress (setup, update, restore, backup)
 - [ ] U.5 Billing
 - [ ] U.6 Auth screens: signup, login, forgot password
 - [ ] U.7 Account and profile settings

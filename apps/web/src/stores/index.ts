@@ -43,6 +43,7 @@ export const useInstances = createResource<
     restarting: Record<string, boolean>;
     restart: (id: string) => Promise<void>;
     create: (input: CreateInstanceInput) => Promise<Instance>;
+    remove: (id: string) => Promise<void>;
     upsert: (i: Instance) => void;
   }
 >(instancesApi.list, (set, get) => ({
@@ -61,6 +62,11 @@ export const useInstances = createResource<
       delete rest[id];
       set({ restarting: rest });
     }
+  },
+  remove: async (id) => {
+    await instancesApi.remove(id);
+    set({ data: (get().data ?? []).filter((i) => i.id !== id) });
+    useBilling.getState().load();
   },
   create: async (input) => {
     const inst = await instancesApi.create(input);

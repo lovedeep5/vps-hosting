@@ -380,6 +380,12 @@ export function createInstance(d: Db, now: number, input: CreateInstanceInput): 
   return inst;
 }
 
+export function deleteInstance(d: Db, id: string) {
+  const i = findInstance(d, id);
+  if (i.activeJob) throw new Error("Wait for the current task to finish, then delete.");
+  d.instances = d.instances.filter((x) => x.id !== id);
+}
+
 export function restartInstance(d: Db, id: string): Instance {
   const i = findInstance(d, id);
   i.health = "healthy";
@@ -496,7 +502,7 @@ export function logs(d: Db, now: number, id: string): LogLine[] {
   const out: LogLine[] = [];
   for (let n = 0; n < 60; n++) {
     const msg = lines[(n * 7 + hash(id)) % lines.length];
-    const level: LogLine["level"] = /not|took|timeout/i.test(msg) ? "warn" : /Could not/i.test(msg) ? "error" : "info";
+    const level: LogLine["level"] = /could not|failed/i.test(msg) ? "error" : /not|took|timeout/i.test(msg) ? "warn" : "info";
     out.push({ at: iso(now - (60 - n) * 47 * sec), level, message: msg });
   }
   if (i.health === "down") out.push({ at: iso(now - 20 * sec), level: "error", message: "Health check failed: connection refused on :3000" });
