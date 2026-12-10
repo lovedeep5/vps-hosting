@@ -1,0 +1,31 @@
+# Managed Docker app hosting platform
+
+Self-serve marketplace: user picks an app + server size, pays, we provision a dedicated VPS and give a dashboard (updates, backups, env vars, domains, logs). Status: Phase U, building every screen on mock data; real functionality only after all UI is signed off. Full plan, decisions and build order: `PLAN.md` (read it before scoping or speccing any step).
+
+## How we work
+- One small step at a time. Short spec first (screens, states, API, DB, "done when"), get sign-off, then build, then sign-off again. Never start the next step unasked.
+- Exception, Phase U (UI on mocks): the owner approved working through U.2-U.9 in order without per-step sign-off. Finish a step, verify, tick it in PLAN.md, commit and push, then continue. Stop only for real product decisions. Backend phases still need a go-ahead.
+- Show, don't describe: after UI changes, verify with a headless screenshot (see design-system rule) and say what was and wasn't checked.
+- Keep replies short and plain. The owner is the only reviewer.
+
+## Hard rules (product)
+- One VPS per user instance, no exceptions. Any app is added via a template (data, not code); no app is special-cased in platform code.
+- An app can only be enabled when its license allows commercial hosting. **n8n is pending** (needs written approval from n8n); launch without it otherwise.
+- Dokploy deploys our control plane only, never customer servers.
+- Web data flow: `mocks/` > `api/` (typed promise per endpoint; mock vs real switched in one place) > Zustand stores (data + loading/error) > components. Components read stores only, never mocks or fetch. Going live must only touch `api/`.
+- Stack: Next.js + Tailwind + shadcn/ui + Motion + Zustand, TypeScript modular-monolith API, Postgres + Redis/BullMQ with outbox, Go agent on each VPS, Stripe, Clerk. Repo: https://github.com/lovedeep5/vps-hosting.git
+
+## Hard rules (UI)
+- **Maps must show India's official boundary** (all of J&K incl. PoK and Gilgit-Baltistan, Ladakh incl. Aksai Chin, Arunachal Pradesh). Never use a default world map. See `.claude/rules/globe.md`.
+- **Everything works offline**: no CDN or Google Fonts at runtime; third-party assets live in `vendor/`.
+- No "AI slop": no rounded cards, soft gradients, emoji, generic hero copy or template look. Style follows motion.dev (rules in `.claude/rules/`).
+- Every screen supports dark and light themes.
+
+## Files
+- `apps/web/`: the Next.js app (pnpm + Turborepo monorepo; `pnpm dev` / `build` / `lint` / `typecheck` from the root or the app). Next 16 has breaking changes: read `apps/web/AGENTS.md` and the docs in `node_modules/next/dist/docs/` before using a Next API.
+  - `src/types` (domain contract), `src/mocks` (only api/ imports it), `src/api` (mock vs real in `client.ts`), `src/stores` (Zustand, `createResource`), `src/components/{ui,shell,dashboard,globe,motion,dev}`.
+  - Dev mock panel (bottom left) switches normal / empty / error / slow; every screen must handle all four.
+- `style-guide-v4.html`: the approved style guide (single file, hash routes). Design reference for screens not yet built in the app.
+- `vendor/`: motion.js (Motion 12), fonts (TASA Orbiter, Geist Mono), world.js (map data).
+- `tools/build-world.py`: rebuilds `vendor/world.js` from Natural Earth.
+- `.claude/skills/motion`, `.mcp.json` (Motion AI Kit): use for Motion API questions and components.

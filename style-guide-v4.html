@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YourBrand Console</title>
+<script>document.documentElement.dataset.theme=localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark')</script>
+<link rel="stylesheet" href="vendor/fonts/fonts.css">
+<script src="vendor/motion.js"></script>
+<script src="vendor/world.js"></script>
+<style>
+/* Tokens taken from motion.dev's own stylesheet (lab-* variables). */
+:root{
+  --ink:#080808;--raised:oklch(.18 .012 148);--raised2:oklch(.21 .012 148);
+  --line:oklch(.31 .012 148);--muted:oklch(.69 .012 148);--paper:oklch(.94 .008 96);
+  --yellow:oklch(.88 .18 96);--rind:oklch(.76 .15 155);--watermelon:oklch(.67 .22 26.43);
+  --blueberry:oklch(.68 .18 255);--dragonfruit:oklch(.72 .2 345);
+  --sans:"TASA Orbiter",system-ui,sans-serif;--mono:"Geist Mono",ui-monospace,Consolas,monospace;
+  --gut:clamp(20px,5vw,76px);color-scheme:dark;
+  /* --on: text on yellow and fruit fills, dark in both themes. Status/accent tokens: fruit used as text or lines */
+  --on:#080808;--on2:oklch(.94 .008 96);--accent:var(--yellow);--ok:var(--rind);--warn:var(--yellow);--bad:var(--watermelon);--info:var(--blueberry)}
+/* Light theme: same structure, warm paper background, ink text; accents darkened where used as text */
+:root[data-theme=light]{--ink:oklch(.975 .004 96);--raised:oklch(.95 .005 96);--raised2:oklch(.915 .006 96);--line:oklch(.875 .008 96);
+  --muted:oklch(.5 .012 148);--paper:oklch(.17 .01 148);--accent:oklch(.6 .14 82);--ok:oklch(.55 .14 155);--warn:oklch(.6 .14 82);
+  --bad:oklch(.55 .2 27);--info:oklch(.52 .17 255);color-scheme:light}
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+.iconbtn .sun{display:none}:root[data-theme=dark] .iconbtn .sun{display:block}:root[data-theme=dark] .iconbtn .moon{display:none}
+*{box-sizing:border-box;margin:0}
+body{background:var(--ink);color:var(--paper);font:15px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.mono,.label,nav.top a,.btn,th,.tag{font-family:var(--mono);text-transform:uppercase;letter-spacing:.12em;font-size:11px;font-weight:500}
+.label{color:var(--muted)}
+h1,h2,h3{font-weight:700;letter-spacing:-.02em;line-height:1.08}
+h1{font-size:clamp(34px,4.4vw,56px)}
+h2{font-size:20px;letter-spacing:-.01em}
+.muted{color:var(--muted)}
+svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+:focus-visible{outline:1px solid var(--accent);outline-offset:3px}
+
+/* top nav */
+nav.top{position:sticky;top:0;z-index:20;height:72px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 var(--gut);background:color-mix(in oklch,var(--ink) 86%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;letter-spacing:-.02em}
+.logo .mark{display:flex;gap:3px;align-items:flex-end}
+.logo .mark i{display:block;width:5px;background:var(--paper);transform:skewX(-18deg)}
+.logo .mark i:nth-child(1){height:10px}.logo .mark i:nth-child(2){height:14px}.logo .mark i:nth-child(3){height:18px;background:var(--yellow)}
+.links{display:flex;gap:4px;position:relative}
+.links a{padding:10px 14px;position:relative;z-index:1;color:var(--muted);transition:color .2s}
+.links a[aria-current]{color:var(--on)}
+.links a:not([aria-current]):hover{color:var(--paper)}
+#pill{position:absolute;top:0;left:0;height:100%;background:var(--yellow);z-index:0}
+.right{display:flex;justify-content:flex-end;gap:12px;align-items:center}
+.iconbtn{width:44px;height:44px;display:grid;place-items:center;border:1px solid var(--line);color:var(--muted);position:relative}
+.iconbtn:hover{color:var(--paper);border-color:var(--muted)}
+.dot{position:absolute;top:9px;right:9px;width:6px;height:6px;background:var(--watermelon)}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:48px;padding:0 22px;border:1px solid var(--line);white-space:nowrap;will-change:transform}
+.btn.y{background:var(--yellow);color:var(--on);border-color:var(--yellow)}
+.btn.w{background:var(--paper);color:var(--ink);border-color:var(--paper)}
+.btn.ghost:hover{border-color:var(--paper)}
+.btn.sm{height:36px;padding:0 14px}
+.btn:disabled{opacity:.4;cursor:default}
+
+/* page */
+main{padding:0 var(--gut) 96px;max-width:1440px;margin:0 auto}
+section{display:none}section.on{display:block}
+.head{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);align-items:end;gap:32px;padding:88px 0 56px}
+.head .side{display:flex;flex-direction:column;align-items:flex-end;gap:18px;text-align:right}
+.head p.lede{color:var(--muted);font-size:17px;max-width:460px;margin-top:20px}
+.cmd{display:flex;align-items:center;border:1px solid var(--line);height:48px;font:13px var(--mono);padding:0 6px 0 16px;gap:14px}
+.cmd .iconbtn{width:34px;height:34px;border-color:var(--line)}
+
+/* hairline grid */
+.cells{display:grid;border-top:1px solid var(--line);border-left:1px solid var(--line)}
+.cells>*{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:28px;min-width:0;background:var(--ink)}
+.c4{grid-template-columns:repeat(4,1fr)}.c3{grid-template-columns:repeat(3,1fr)}.c21{grid-template-columns:2fr 1fr}
+.stat .num{font-size:clamp(40px,4vw,64px);font-weight:700;letter-spacing:-.04em;line-height:1;margin:28px 0 10px;font-variant-numeric:tabular-nums}
+.stat .num small{font-size:.42em;color:var(--muted);letter-spacing:-.01em}
+.sq{display:inline-block;width:8px;height:8px;margin-right:8px;vertical-align:1px}
+.gap{height:32px}
+.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.between{justify-content:space-between}
+
+/* table */
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;color:var(--muted);padding:0 16px 14px 0;white-space:nowrap}
+td{padding:18px 16px 18px 0;border-top:1px solid var(--line);white-space:nowrap;vertical-align:middle}
+tr.r{cursor:pointer}
+tr.r:hover td{background:var(--raised)}
+td b{font-weight:600;display:block}
+.tag{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid currentColor;font-size:10px}
+.tag.ok{color:var(--ok)}.tag.warn{color:var(--warn)}.tag.bad{color:var(--bad)}.tag.info{color:var(--info)}
+.tag.bad .sq,.tag.ok .sq{background:currentColor}
+.pulse{animation:pulse 1.6s infinite}@keyframes pulse{50%{opacity:.25}}
+
+/* charts */
+svg.chart{width:100%;height:auto;display:block;overflow:visible}
+svg.chart text{fill:var(--muted);font:10px var(--mono);letter-spacing:.08em}
+.seg{display:flex;border:1px solid var(--line)}.seg button{height:34px;padding:0 14px;font:500 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--paper);color:var(--ink)}
+
+/* apps */
+.app{display:flex;flex-direction:column;gap:18px;min-height:300px;position:relative;overflow:hidden}
+.app .glyph{width:56px;height:56px;display:grid;place-items:center;color:var(--on)}
+.app .glyph svg{width:26px;height:26px;stroke-width:1.8}
+.app p{color:var(--muted)}
+.app .btn{margin-top:auto}
+.app:hover{background:var(--raised)}
+
+/* new */
+.plan{display:block;cursor:pointer;position:relative}
+.plan input{position:absolute;opacity:0}
+.plan .price{font-size:48px;font-weight:700;letter-spacing:-.04em;margin:24px 0 6px}
+.plan:has(input:checked){background:var(--paper);color:var(--ink)}
+.plan:has(input:checked) .label,.plan:has(input:checked) .muted{color:color-mix(in oklch,var(--ink) 60%,transparent)}
+.plan:has(input:focus-visible){outline:1px solid var(--accent);outline-offset:-4px}
+label.f{display:block}
+.field{width:100%;height:48px;background:none;border:1px solid var(--line);color:var(--paper);font:15px var(--sans);padding:0 16px;margin-top:10px}
+.field:focus{border-color:var(--accent);outline:0}
+select.field option{background:var(--ink)}
+.sum div.row{padding:14px 0;border-bottom:1px solid var(--line)}
+
+/* instance */
+.notice{display:flex;justify-content:space-between;align-items:center;gap:24px;flex-wrap:wrap;background:var(--yellow);color:var(--on);padding:24px 28px;margin-bottom:32px}
+.notice .label{color:color-mix(in oklch,var(--on) 65%,transparent)}
+.progress{height:2px;background:var(--line);margin-top:20px;overflow:hidden}.progress i{display:block;height:100%;width:100%;background:var(--yellow);transform-origin:left;transform:scaleX(0)}
+.log{font:12.5px/2 var(--mono);color:var(--muted);white-space:pre-wrap;min-height:20px}
+.log b{color:var(--ok);font-weight:500}
+.tabs{display:flex;gap:0;border-bottom:1px solid var(--line);margin-bottom:32px;position:relative;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.tabs button{padding:16px 20px;font:500 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.tabs button[aria-selected=true]{color:var(--paper)}
+#tabline{position:absolute;bottom:-1px;left:0;height:2px;background:var(--accent)}
+.meter{height:6px;background:var(--raised2);margin-top:16px}.meter i{display:block;height:100%;background:var(--paper);transform-origin:left}
+
+/* login */
+.login{max-width:440px;margin:96px auto;border:1px solid var(--line);padding:40px}
+
+/* style */
+.sw{height:120px;display:flex;align-items:flex-end;padding:14px;color:var(--ink)}
+.toast{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);background:var(--paper);color:var(--ink);padding:14px 20px;font:500 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;display:flex;gap:10px;align-items:center;opacity:0;pointer-events:none;z-index:50}
+.reveal{opacity:0}
+@media(prefers-reduced-motion:reduce){.reveal{opacity:1}.pulse{animation:none}}
+@media(max-width:980px){.c4{grid-template-columns:1fr 1fr}.c3,.c21{grid-template-columns:1fr}.head{grid-template-columns:1fr}.head .side{align-items:flex-start;text-align:left}nav.top{grid-template-columns:auto 1fr;height:auto;padding-top:12px;padding-bottom:12px;gap:10px}.links{grid-column:1/-1;order:3;overflow-x:auto}.right{grid-column:2}}
+
+.head.hero{position:relative;min-height:640px;align-items:end}
+.head.hero>*:not(canvas){position:relative;z-index:1}
+body{overflow-x:hidden}.head.hero .btn.ghost{background:var(--ink)}.head.hero .side p{text-shadow:0 0 12px var(--ink),0 0 4px var(--ink)}
+canvas.orb{position:absolute;z-index:0;cursor:grab;touch-action:pan-y;user-select:none}
+.head.hero canvas.orb{right:-6%;top:-40px;width:min(760px,64%);aspect-ratio:1}
+#s-login{position:relative;overflow:hidden;min-height:calc(100vh - 72px)}
+#s-login canvas.orb{left:2vw;top:50%;width:min(760px,55vw);aspect-ratio:1;transform:translateY(-50%)}
+#s-login .login{margin:96px max(var(--gut),8vw) 96px auto}
+@media(max-width:980px){#s-login canvas.orb{opacity:.3;width:100vw;left:0}#s-login .login{margin:48px auto}}
+#s-login .login{position:relative;z-index:1;background:color-mix(in oklch,var(--ink) 80%,transparent);backdrop-filter:blur(6px)}
+@media(max-width:980px){.head.hero{min-height:0}.head.hero canvas.orb{opacity:.35;width:100%;right:-30%}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12"/><path d="M16 8V4H4v12h4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+  <symbol id="i-flow" viewBox="0 0 24 24"><rect x="3" y="4" width="6" height="6"/><rect x="15" y="14" width="6" height="6"/><path d="M9 7h4a2 2 0 0 1 2 2v5"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
+</svg>
+
+<nav class="top" aria-label="Main">
+  <a class="logo" href="#instances"><span class="mark"><i></i><i></i><i></i></span>YourBrand</a>
+  <div class="links"><span id="pill"></span>
+    <a href="#instances">Instances</a><a href="#apps">Apps</a><a href="#new">New</a><a href="#instance">my-blog</a><a href="#billing">Billing</a><a href="#style">Style</a>
+  </div>
+  <div class="right">
+    <button class="iconbtn" type="button" id="theme" aria-label="Switch theme"><svg class="i sun"><use href="#i-sun"/></svg><svg class="i moon"><use href="#i-moon"/></svg></button>
+    <button class="iconbtn" type="button" aria-label="Search"><svg class="i"><use href="#i-search"/></svg></button>
+    <button class="iconbtn" type="button" aria-label="Notifications" data-msg="1 instance needs attention"><svg class="i"><use href="#i-bell"/></svg><span class="dot"></span></button>
+    <a class="btn ghost" href="#login">Account</a>
+  </div>
+</nav>
+
+<main>
+<!-- INSTANCES -->
+<section id="s-instances">
+  <div class="head hero"><canvas class="orb" aria-hidden="true"></canvas>
+    <div><p class="label reveal">Console / Instances</p><h1 class="reveal" style="margin-top:18px">Three apps running.<br>One needs a look.</h1>
+      <p class="lede reveal">Every instance runs on its own server, backed up nightly and kept up to date.</p></div>
+    <div class="side reveal"><p class="muted" style="font-size:13px">Billed $27 per month. Next invoice 1 Jan.</p>
+      <div class="row"><a class="btn ghost" href="#apps">Browse apps</a><a class="btn y" href="#new">New instance <svg class="i"><use href="#i-arrow"/></svg></a></div></div>
+  </div>
+  <div class="cells c4 stagger">
+    <div class="stat"><p class="label"><span class="sq" style="background:var(--paper)"></span>Instances</p><p class="num" data-count="3">0</p><p class="muted">Across 1 region</p></div>
+    <div class="stat"><p class="label"><span class="sq" style="background:var(--rind)"></span>Uptime 30d</p><p class="num"><span data-count="99.9" data-dec="1">0</span><small>%</small></p><p class="muted">43 min down total</p></div>
+    <div class="stat"><p class="label"><span class="sq" style="background:var(--blueberry)"></span>Backups kept</p><p class="num" data-count="63">0</p><p class="muted">21 days, all servers</p></div>
+    <div class="stat"><p class="label"><span class="sq" style="background:var(--watermelon)"></span>Attention</p><p class="num" data-count="1">0</p><p class="muted">analytics, down 12 min</p></div>
+  </div>
+  <div class="cells c21 stagger" style="border-top:0">
+    <div><div class="row between"><h2>Resource usage</h2><div class="seg" id="seg"><button type="button" aria-pressed="true" data-k="cpu">CPU</button><button type="button" aria-pressed="false" data-k="mem">Memory</button></div></div>
+      <p class="label" style="margin:10px 0 24px">All instances, last 24 hours</p>
+      <svg class="chart" id="line" viewBox="0 0 640 220" role="img" aria-label="Usage over the last 24 hours"></svg></div>
+    <div><h2>Storage</h2><p class="label" style="margin:10px 0 24px">62 of 160 GB</p>
+      <div id="bars" style="display:grid;gap:22px"></div></div>
+  </div>
+  <div class="gap"></div>
+  <div class="row between" style="margin-bottom:20px"><h2>Your instances</h2><span class="label">3 total</span></div>
+  <div class="tw"><table>
+    <thead><tr><th>Name</th><th>App</th><th>Size</th><th>Last backup</th><th>Status</th><th></th></tr></thead>
+    <tbody class="stagger">
+      <tr class="r"><td><b>analytics</b><span class="muted">analytics.yourbrand.com</span></td><td>Umami</td><td>Small</td><td class="muted">Today 03:00</td><td><span class="tag bad"><span class="sq pulse"></span>Down 12 min</span></td><td style="text-align:right"><button class="btn y sm" type="button" data-msg="Restart queued for analytics"><svg class="i"><use href="#i-refresh"/></svg>Restart</button></td></tr>
+      <tr class="r"><td><b>status-page</b><span class="muted">status.example.com</span></td><td>Uptime Kuma</td><td>Small</td><td class="muted">Today 03:00</td><td><span class="tag warn">Update ready</span></td><td style="text-align:right"><a class="btn ghost sm" href="#instance">Review</a></td></tr>
+      <tr class="r"><td><b>my-blog</b><span class="muted">my-blog.yourbrand.com</span></td><td>Ghost</td><td>Medium</td><td class="muted">Today 03:00</td><td><span class="tag ok"><span class="sq"></span>Running</span></td><td style="text-align:right"><a class="btn ghost sm" href="#instance">Manage</a></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- APPS -->
+<section id="s-apps">
+  <div class="head"><div><p class="label reveal">Console / Apps</p><h1 class="reveal" style="margin-top:18px">Pick an app.<br>We run the server.</h1></div>
+    <div class="side reveal"><p class="muted" style="max-width:340px">Each app installs on its own server with SSL, backups and one-click updates.</p></div></div>
+  <div class="cells c4 stagger">
+    <a class="app" href="#new"><span class="glyph" style="background:var(--paper)"><svg class="i"><use href="#i-pen"/></svg></span><div><h2>Ghost</h2><p class="label" style="margin-top:8px">Publishing</p></div><p>Blog, newsletter and paid members in one place.</p><span class="tag ok">MIT license</span><span class="btn y sm">Install <svg class="i"><use href="#i-arrow"/></svg></span></a>
+    <a class="app" href="#new"><span class="glyph" style="background:var(--rind)"><svg class="i"><use href="#i-pulse"/></svg></span><div><h2>Uptime Kuma</h2><p class="label" style="margin-top:8px">Monitoring</p></div><p>Alerts you the moment a site goes down.</p><span class="tag warn">License to verify</span><span class="btn y sm">Install <svg class="i"><use href="#i-arrow"/></svg></span></a>
+    <a class="app" href="#new"><span class="glyph" style="background:var(--blueberry)"><svg class="i"><use href="#i-chart"/></svg></span><div><h2>Umami</h2><p class="label" style="margin-top:8px">Analytics</p></div><p>Simple, privacy-friendly visitor stats.</p><span class="tag warn">License to verify</span><span class="btn y sm">Install <svg class="i"><use href="#i-arrow"/></svg></span></a>
+    <div class="app"><span class="glyph" style="background:var(--dragonfruit)"><svg class="i"><use href="#i-flow"/></svg></span><div><h2>n8n</h2><p class="label" style="margin-top:8px">Automation</p></div><p>Connect your tools and automate busywork.</p><span class="tag bad">License pending</span><button class="btn ghost sm" type="button" disabled>Not available</button></div>
+  </div>
+</section>
+
+<!-- NEW -->
+<section id="s-new">
+  <div class="head"><div><p class="label reveal">Console / New / Ghost</p><h1 class="reveal" style="margin-top:18px">Choose a size.</h1><p class="lede reveal">Seven days free. Cancel before it ends and you pay nothing.</p></div></div>
+  <div class="cells c21">
+    <div style="padding:0;border:0"><div class="cells c3 stagger" style="border:0">
+      <label class="plan"><input type="radio" name="size" value="Small|7"><p class="label">Small</p><p class="price">$7</p><p class="muted">1 CPU, 2 GB, 40 GB disk</p></label>
+      <label class="plan"><input type="radio" name="size" value="Medium|12" checked><p class="label">Medium</p><p class="price">$12</p><p class="muted">2 CPU, 4 GB, 80 GB disk</p></label>
+      <label class="plan"><input type="radio" name="size" value="Large|22"><p class="label">Large</p><p class="price">$22</p><p class="muted">4 CPU, 8 GB, 160 GB disk</p></label>
+    </div>
+    <div class="cells c21" style="border-top:0;border-left:0"><label class="f"><span class="label">Name</span><input class="field" value="my-new-blog"></label><label class="f"><span class="label">Region</span><select class="field"><option>Germany</option></select></label></div></div>
+    <div class="sum"><p class="label">Order summary</p>
+      <div class="row between"><span>Ghost, <span id="sname">Medium</span></span><span id="sprice" style="font-weight:600">$12</span></div>
+      <div class="row between"><span>Daily backups</span><span class="tag ok">Included</span></div>
+      <div class="row between"><span>Today</span><span>$0</span></div>
+      <div class="row between" style="border:0"><span class="label">Then monthly</span><span style="font-size:32px;font-weight:700;letter-spacing:-.03em" id="sprice2">$12</span></div>
+      <button class="btn y" type="button" style="width:100%;margin-top:12px" data-msg="Payment step comes next">Start free trial <svg class="i"><use href="#i-arrow"/></svg></button></div>
+  </div>
+</section>
+
+<!-- INSTANCE -->
+<section id="s-instance">
+  <div class="head"><div><p class="label reveal">Console / Instances / my-blog</p><h1 class="reveal" style="margin-top:18px">my-blog</h1><p class="lede reveal">Ghost 6.0 on Medium in Germany. <span class="tag ok" style="vertical-align:3px;margin-left:8px"><span class="sq"></span>Running</span></p></div>
+    <div class="side reveal"><div class="row"><button class="btn ghost" type="button" data-msg="Restart queued"><svg class="i"><use href="#i-refresh"/></svg>Restart</button><button class="btn w" type="button" data-msg="Opens my-blog.yourbrand.com">Open app <svg class="i"><use href="#i-ext"/></svg></button></div></div></div>
+  <div class="notice reveal"><div><p class="label">Update available</p><p style="font-size:22px;font-weight:700;letter-spacing:-.02em;margin-top:6px">Ghost 6.1 is ready.</p><p>We back up first. If the health check fails, 6.0 goes back automatically.</p></div>
+    <button class="btn" type="button" id="update" style="background:var(--on);color:var(--on2);border-color:var(--on)"><svg class="i"><use href="#i-up"/></svg>Back up and update</button></div>
+  <div id="run" hidden style="margin:-12px 0 32px"><div class="log" id="runlog"></div><div class="progress"><i id="bar"></i></div></div>
+  <div class="tabs" role="tablist"><span id="tabline"></span>
+    <button role="tab" aria-selected="true" data-tab="overview">Overview</button><button role="tab" aria-selected="false" data-tab="backups">Backups</button><button role="tab" aria-selected="false" data-tab="env">Environment</button><button role="tab" aria-selected="false" data-tab="domain">Domain</button><button role="tab" aria-selected="false" data-tab="logs">Logs</button>
+  </div>
+  <div data-panel="overview">
+    <div class="cells c3 stagger">
+      <div><p class="label">CPU</p><p class="stat"><span class="num" style="display:block;font-size:44px;margin:18px 0 0">18<small>%</small></span></p><div class="meter"><i style="width:18%"></i></div><p class="muted" style="margin-top:10px">of 2 cores</p></div>
+      <div><p class="label">Memory</p><p class="stat"><span class="num" style="display:block;font-size:44px;margin:18px 0 0">1.6<small> GB</small></span></p><div class="meter"><i style="width:40%"></i></div><p class="muted" style="margin-top:10px">of 4 GB</p></div>
+      <div><p class="label">Disk</p><p class="stat"><span class="num" style="display:block;font-size:44px;margin:18px 0 0">22<small> GB</small></span></p><div class="meter"><i style="width:28%"></i></div><p class="muted" style="margin-top:10px">of 80 GB</p></div>
+    </div>
+    <div class="cells" style="border-top:0"><div><div class="row between"><h2>Requests</h2><span class="label">Last 24 hours</span></div><svg class="chart" id="line2" viewBox="0 0 900 200" style="margin-top:24px" role="img" aria-label="Requests over 24 hours"></svg></div></div>
+  </div>
+  <div data-panel="backups" hidden><div class="row between" style="margin-bottom:20px"><h2>Backups</h2><button class="btn y sm" type="button" data-msg="Backup started">Back up now</button></div>
+    <table><thead><tr><th>Taken</th><th>Size</th><th>Type</th><th></th></tr></thead><tbody>
+      <tr><td>Today 03:00</td><td>240 MB</td><td><span class="tag info">Automatic</span></td><td style="text-align:right"><button class="btn ghost sm" type="button" data-msg="Shows what restore will replace">Restore</button></td></tr>
+      <tr><td>Yesterday 03:00</td><td>238 MB</td><td><span class="tag info">Automatic</span></td><td style="text-align:right"><button class="btn ghost sm" type="button" data-msg="Shows what restore will replace">Restore</button></td></tr>
+      <tr><td>8 Dec 14:12</td><td>236 MB</td><td><span class="tag warn">Before update</span></td><td style="text-align:right"><button class="btn ghost sm" type="button" data-msg="Shows what restore will replace">Restore</button></td></tr></tbody></table></div>
+  <div data-panel="env" hidden><div class="cells c21"><label class="f"><span class="label">MAIL_HOST</span><input class="field" value="smtp.example.com"></label><label class="f"><span class="label">MAIL_PASSWORD</span><input class="field" type="password" value="hidden-value"></label></div>
+    <div class="row" style="margin-top:24px"><button class="btn y" type="button" data-msg="Saved, restarting">Save and restart</button><span class="muted">About 30 seconds offline.</span></div></div>
+  <div data-panel="domain" hidden><div class="cells c21"><label class="f"><span class="label">Your domain</span><input class="field" placeholder="blog.example.com"></label><div><p class="label">Add this DNS record</p><p style="font:14px var(--mono);margin-top:14px">A &nbsp; blog &nbsp; 203.0.113.24</p></div></div>
+    <button class="btn y" type="button" style="margin-top:24px" data-msg="Checking DNS">Connect domain</button></div>
+  <div data-panel="logs" hidden><div class="log" style="border:1px solid var(--line);padding:20px">10:02:11  info  Ghost booted in 4.2s
+10:02:12  info  listening on 2368
+10:03:40  info  GET /  200  38ms
+10:04:02  warn  mail not configured
+10:05:17  info  backup finished, 240 MB</div></div>
+</section>
+
+<!-- BILLING -->
+<section id="s-billing">
+  <div class="head"><div><p class="label reveal">Console / Billing</p><h1 class="reveal" style="margin-top:18px">$27 a month.</h1><p class="lede reveal">Next invoice 1 Jan, card ending 4242. No refunds; cancel any time before renewal.</p></div>
+    <div class="side reveal"><button class="btn ghost" type="button" data-msg="Opens the payment portal">Payment method</button></div></div>
+  <table><thead><tr><th>Instance</th><th>Size</th><th>Renews</th><th style="text-align:right">Per month</th></tr></thead><tbody class="stagger">
+    <tr><td><b>my-blog</b></td><td>Medium</td><td class="muted">1 Jan</td><td style="text-align:right">$12</td></tr>
+    <tr><td><b>status-page</b></td><td>Small</td><td class="muted">1 Jan</td><td style="text-align:right">$7</td></tr>
+    <tr><td><b>analytics</b></td><td>Small, extra storage</td><td class="muted">1 Jan</td><td style="text-align:right">$8</td></tr></tbody></table>
+</section>
+
+<!-- LOGIN -->
+<section id="s-login">
+  <canvas class="orb" aria-hidden="true"></canvas><div class="login reveal"><a class="logo" href="#instances"><span class="mark"><i></i><i></i><i></i></span>YourBrand</a>
+    <h1 style="font-size:36px;margin-top:40px">Welcome back.</h1><p class="muted" style="margin:10px 0 32px">Sign in to manage your apps.</p>
+    <button class="btn ghost" type="button" style="width:100%" data-msg="Google sign-in">Continue with Google</button>
+    <label class="f" style="margin:28px 0 16px"><span class="label">Email</span><input class="field" type="email" autocomplete="email"></label>
+    <button class="btn y" type="button" style="width:100%" data-msg="Sign-in link sent">Send sign-in link <svg class="i"><use href="#i-arrow"/></svg></button></div>
+</section>
+
+<!-- STYLE -->
+<section id="s-style">
+  <div class="head"><div><p class="label reveal">Console / Style</p><h1 class="reveal" style="margin-top:18px">The system.</h1><p class="lede reveal">Colors, type and motion values taken from motion.dev's stylesheet.</p></div></div>
+  <div class="cells c4 stagger">
+    <div class="sw" style="background:var(--yellow)"><span class="label" style="color:var(--on)">Yellow, actions</span></div>
+    <div class="sw" style="background:var(--rind)"><span class="label" style="color:var(--on)">Rind, healthy</span></div>
+    <div class="sw" style="background:var(--watermelon)"><span class="label" style="color:var(--on)">Watermelon, down</span></div>
+    <div class="sw" style="background:var(--blueberry)"><span class="label" style="color:var(--on)">Blueberry, info</span></div>
+    <div class="sw" style="background:var(--paper)"><span class="label" style="color:var(--ink)">Paper, text</span></div>
+    <div class="sw" style="background:var(--muted)"><span class="label" style="color:var(--ink)">Muted</span></div>
+    <div class="sw" style="background:var(--line)"><span class="label" style="color:var(--paper)">Line</span></div>
+    <div class="sw" style="background:var(--ink);"><span class="label">Ink, background</span></div>
+  </div>
+  <div class="cells c21" style="border-top:0">
+    <div><p class="label">Type</p><p style="font-size:48px;font-weight:700;letter-spacing:-.03em;line-height:1;margin-top:20px">TASA Orbiter</p><p class="mono" style="margin-top:16px">Geist Mono, uppercase, 0.12em tracking</p></div>
+    <div><p class="label">Components</p><div class="row" style="margin-top:20px"><button class="btn y sm" type="button">Primary</button><button class="btn ghost sm" type="button">Ghost</button><span class="tag ok"><span class="sq"></span>Running</span><span class="tag warn">Update</span><span class="tag bad">Down</span></div>
+      <p class="muted" style="margin-top:20px">Square corners, 1px lines, springs on press and on moving indicators.</p></div>
+  </div>
+</section>
+</main>
+
+<div class="toast" id="toast" role="status"><svg class="i"><use href="#i-check"/></svg><span></span></div>
+
+<script>
+const M=window.Motion||{},{animate,stagger,press,hover}=M;
+const $=s=>document.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches||!animate||location.search.includes('static');
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const spring={type:'spring',stiffness:420,damping:34};
+
+/* Sliding pill under the active nav link (layout-style animation) */
+function movePill(a,instant){const p=$('#pill');if(!a){p.style.opacity=0;return}p.style.opacity=1;
+  const box={x:a.offsetLeft,width:a.offsetWidth};
+  if(reduce||instant){p.style.transform=`translateX(${box.x}px)`;p.style.width=box.width+'px'}
+  else animate(p,{x:box.x,width:box.width},spring)}
+
+/* Page entrance: headline rises, grid cells stagger in, numbers count up, charts draw */
+function enter(sec){
+  const items=$$('.reveal',sec),cells=$$('.stagger > *',sec);
+  if(reduce){items.forEach(e=>e.style.opacity=1);$$('[data-count]',sec).forEach(el=>el.textContent=(+el.dataset.count).toFixed(+(el.dataset.dec||0)));drawCharts(sec,false);return}
+  animate(items,{opacity:[0,1],y:[24,0]},{delay:stagger(.07),duration:.7,ease:[.16,1,.3,1]});
+  animate(cells,{opacity:[0,1],y:[16,0]},{delay:stagger(.05,{startDelay:.2}),duration:.55,ease:[.16,1,.3,1]});
+  $$('[data-count]',sec).forEach(el=>{const to=+el.dataset.count,dec=+(el.dataset.dec||0);
+    animate(0,to,{duration:1.2,delay:.3,ease:[.16,1,.3,1],onUpdate:v=>el.textContent=v.toFixed(dec)})});
+  $$('.meter i',sec).forEach(m=>animate(m,{scaleX:[0,1]},{duration:1,delay:.4,ease:[.16,1,.3,1]}));
+  $$('#bars .meter i',sec).forEach(m=>animate(m,{scaleX:[0,1]},{duration:1,delay:.5,ease:[.16,1,.3,1]}));
+  drawCharts(sec,true)}
+
+function show(){let id=location.hash.slice(1);if(!$('#s-'+id))id='instances';
+  $$('section').forEach(s=>s.classList.toggle('on',s.id==='s-'+id));
+  const link=$$('.links a').find(a=>a.hash==='#'+id);$$('.links a').forEach(a=>a===link?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
+  movePill(link);scrollTo(0,0);enter($('#s-'+id))}
+
+/* Charts: smooth line + fill, drawn with a path-length animation */
+function smooth(p){let d='M'+p[0];for(let i=0;i<p.length-1;i++){const a=p[i],b=p[i+1],m=(a[0]+b[0])/2;d+=`C${m},${a[1]} ${m},${b[1]} ${b[0]},${b[1]}`}return d}
+const DATA={cpu:[22,25,18,30,42,38,55,48,35,28,33,26,18],mem:[38,39,41,41,40,43,46,44,42,41,40,40,41]};
+function line(svg,series,W,H,labels,draw){const L=30,B=24,T=8;let h='';
+  [0,50,100].forEach(v=>{const y=T+(H-B-T)*(1-v/100);h+=`<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="${css('--line')}"/><text x="0" y="${y+3}">${v}</text>`});
+  labels.forEach((t,i)=>h+=`<text x="${L+(W-L)*i/(labels.length-1)}" y="${H-4}" text-anchor="middle">${t}</text>`);
+  series.forEach(([d,c,f])=>{const pts=d.map((v,i)=>[L+(W-L)*i/(d.length-1),T+(H-B-T)*(1-v/100)]),p=smooth(pts);
+    if(f)h+=`<path class="fill" d="${p}L${W},${H-B}L${L},${H-B}Z" fill="${c}" opacity=".08"/>`;
+    h+=`<path class="stroke" d="${p}" fill="none" stroke="${c}" stroke-width="${f?2:1.5}"/>`});
+  const last=series.at(-1)[0],lx=W,ly=T+(H-B-T)*(1-last.at(-1)/100);
+  h+=`<rect class="cap" x="${lx-4}" y="${ly-4}" width="8" height="8" fill="${series.at(-1)[1]}"/>`;
+  svg.innerHTML=h;
+  if(draw&&!reduce){$$('.stroke',svg).forEach(p=>{const len=p.getTotalLength();p.style.strokeDasharray=len;animate(p,{strokeDashoffset:[len,0]},{duration:1.4,delay:.3,ease:[.65,0,.35,1]})});
+    $$('.fill,.cap',svg).forEach(e=>animate(e,{opacity:[0,e.classList.contains('cap')?1:.08]},{duration:.6,delay:1.3}))}}
+function drawCharts(sec,draw){
+  const k=$('#seg [aria-pressed=true]').dataset.k;
+  if(!sec||sec.id==='s-instances'){line($('#line'),[[DATA.cpu.map(v=>v*.45),css('--line'),false],[DATA[k],css('--accent'),true]],640,220,['00','04','08','12','16','20','NOW'],draw);
+    $('#bars').innerHTML=[['my-blog',22,'--paper'],['status-page',14,'--blueberry'],['analytics',26,'--rind']].map(([n,v,c])=>`<div><div class="row between"><span>${n}</span><span class="label">${v} GB</span></div><div class="meter"><i style="width:${v/40*100}%;background:var(${c})"></i></div></div>`).join('');
+    if(draw&&!reduce)$$('#bars .meter i').forEach((m,i)=>animate(m,{scaleX:[0,1]},{duration:1,delay:.4+i*.1,ease:[.16,1,.3,1]}))}
+  if(!sec||sec.id==='s-instance')line($('#line2'),[[[8,6,5,12,20,28,24,22,26,30,20,14,10],css('--line'),false],[[20,18,15,30,55,70,62,58,66,72,50,38,30],css('--accent'),true]],900,200,['00','04','08','12','16','20','NOW'],draw)}
+
+/* Segmented control */
+$$('#seg button').forEach(b=>b.onclick=()=>{$$('#seg button').forEach(x=>x.setAttribute('aria-pressed',x===b));drawCharts($('#s-instances'),true)});
+
+/* Tabs with a sliding underline */
+function moveTab(t,instant){const l=$('#tabline'),x=t.offsetLeft,w=t.offsetWidth;
+  if(reduce||instant){l.style.transform=`translateX(${x}px)`;l.style.width=w+'px'}else animate(l,{x,width:w},spring)}
+$$('[data-tab]').forEach(t=>t.onclick=()=>{$$('[data-tab]').forEach(x=>x.setAttribute('aria-selected',x===t));moveTab(t);
+  $$('[data-panel]').forEach(p=>{const on=p.dataset.panel===t.dataset.tab;p.hidden=!on;if(on&&!reduce)animate(p,{opacity:[0,1],y:[10,0]},{duration:.35})});
+  if(t.dataset.tab==='overview')drawCharts($('#s-instance'),true)});
+
+/* Plan picker */
+$$('input[name=size]').forEach(r=>r.onchange=()=>{const[n,p]=r.value.split('|');$('#sname').textContent=n;
+  ['#sprice','#sprice2'].forEach(s=>{$(s).textContent='$'+p;if(!reduce)animate($(s),{y:[-8,0],opacity:[0,1]},spring)})});
+
+/* Toast */
+let tt;function toast(msg){const t=$('#toast');$('span',t);t.querySelector('span').textContent=msg;clearTimeout(tt);
+  if(reduce){t.style.opacity=1}else animate(t,{opacity:[0,1],y:[20,0]},spring);
+  tt=setTimeout(()=>reduce?t.style.opacity=0:animate(t,{opacity:0,y:10},{duration:.25}),2200)}
+$$('[data-msg]').forEach(b=>b.addEventListener('click',()=>toast(b.dataset.msg)));
+
+/* Update saga demo: steps type in, progress bar fills */
+$('#update').onclick=()=>{const run=$('#run'),log=$('#runlog'),bar=$('#bar'),btn=$('#update');run.hidden=false;log.innerHTML='';btn.disabled=true;
+  const steps=['Backup started','Backup saved, 240 MB','Pulling ghost:6.1','Starting new version','Health check passed'];
+  steps.forEach((s,i)=>setTimeout(()=>{log.innerHTML+=`<span>${String(i+1).padStart(2,'0')}  ${s}</span>\n`;
+    if(!reduce){animate(log.lastElementChild,{opacity:[0,1],x:[-8,0]},{duration:.3});animate(bar,{scaleX:(i+1)/steps.length},spring)}else bar.style.transform=`scaleX(${(i+1)/steps.length})`;
+    if(i===steps.length-1){log.innerHTML+=`<b>Done. Ghost 6.1 is live.</b>`;toast('Updated to 6.1')}},700*(i+1)))};
+
+/* Theme: saved choice wins, otherwise follow the system. Switch with a circular reveal from the button. */
+function setTheme(t,ev){const go=()=>{document.documentElement.dataset.theme=t;$('#theme').setAttribute('aria-label',t==='dark'?'Switch to light theme':'Switch to dark theme');
+    drawCharts(null,false);dispatchEvent(new Event('themechange'))};
+  if(!ev||reduce||!document.startViewTransition){go();return}
+  const x=ev.clientX,y=ev.clientY,r=Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y));
+  document.startViewTransition(go).ready.then(()=>document.documentElement.animate({clipPath:[`circle(0px at ${x}px ${y}px)`,`circle(${r}px at ${x}px ${y}px)`]},
+    {duration:550,easing:'cubic-bezier(.65,0,.35,1)',pseudoElement:'::view-transition-new(root)'}))}
+$('#theme').onclick=ev=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';localStorage.setItem('theme',t);setTheme(t,ev)};
+matchMedia('(prefers-color-scheme: light)').addEventListener('change',m=>{if(!localStorage.getItem('theme'))setTheme(m.matches?'light':'dark')});
+$('#theme').setAttribute('aria-label',document.documentElement.dataset.theme==='dark'?'Switch to light theme':'Switch to dark theme');
+
+/* Press feedback on buttons and cells */
+if(!reduce&&press){press('.btn, .iconbtn, .plan, .seg button',el=>{animate(el,{scale:.97},{type:'spring',stiffness:600,damping:30});return()=>animate(el,{scale:1},{type:'spring',stiffness:500,damping:20})});}
+if(!reduce&&hover){hover('.app',el=>{const g=el.querySelector('.glyph');animate(g,{rotate:-8,scale:1.08},spring);return()=>animate(g,{rotate:0,scale:1},spring)})}
+
+/* Particle globe. Everything is a particle, splatted into an additive light buffer (sub-pixel,
+   dense areas glow) and tone mapped, like the old fibre sphere:
+   land = shimmering dots on a 1° grid, borders and coastlines = chains of finer dots,
+   ocean = faint dots drifting in slow currents, plus a dust shell for the atmosphere.
+   The far side shows through faintly. Flights hop city to city as particle streams along raised
+   great-circle arcs. Hover: spin eases to a stop, the country under the cursor lights up yellow,
+   and particles part around the cursor on a slow elastic spring. Drag turns it with momentum;
+   click bursts the surface and sends a flight to the clicked spot. */
+let geoP=null;
+const DEG=Math.PI/180;
+const uv=(lon,lat)=>{const l=lon*DEG,p=lat*DEG,c=Math.cos(p);return[c*Math.sin(l),Math.sin(p),c*Math.cos(l)]};
+/* Map data: vendor/world.js (Natural Earth 10m, India point of view, simplified, ~54 KB), local and offline.
+   window.WORLD={q,a,c}: a = space-separated arcs (shared borders stored once), each a run of
+   delta + zigzag base64 varints in units of q degrees; c = [[name,[[[arc ref,...] ring,...] polygon,...]],...],
+   ref ~i means arc i reversed. Decoded here into flat [lon,lat,...] rings. */
+function loadGeo(){return geoP||(geoP=Promise.resolve().then(()=>{
+  const W=window.WORLD;if(!W)throw new Error('vendor/world.js missing');
+  const B='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_',arcs=W.a.split(' ').map(str=>{
+    const o=[];let v=0,sh=0,n=0,x=0,y=0;
+    for(let i=0;i<str.length;i++){const c=B.indexOf(str[i]);v|=(c&31)<<sh;sh+=5;if(c&32)continue;
+      const d=v&1?-((v+1)>>1):v>>1;v=sh=0;if(n++&1){y+=d;o.push(x*W.q,y*W.q)}else x+=d}
+    return o});
+  const ring=refs=>{const o=[];for(const r of refs){const a=r<0?arcs[~r]:arcs[r],m=a.length/2;
+    for(let k=0;k<m-(m>1?1:0);k++){const j=r<0?m-1-k:k;o.push(a[2*j],a[2*j+1])}}return o};
+  const feats=[];
+  for(const[name,ps]of W.c){const polys=ps.map(p=>p.map(ring)),b=[1e9,1e9,-1e9,-1e9];
+    for(const p of polys)for(const r of p)for(let i=0;i<r.length;i+=2){const x=r[i],y=r[i+1];if(x<b[0])b[0]=x;if(y<b[1])b[1]=y;if(x>b[2])b[2]=x;if(y>b[3])b[3]=y}
+    feats.push({name,polys,b,idx:feats.length})}
+  const inRing=(r,x,y)=>{let c=false;for(let i=0,j=r.length-2;i<r.length;j=i,i+=2){const xi=r[i],yi=r[i+1],xj=r[j],yj=r[j+1];
+    if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)c=!c}return c};
+  const hit=(x,y)=>{for(const f of feats){const b=f.b;if(x<b[0]||x>b[2]||y<b[1]||y>b[3])continue;
+    for(const p of f.polys){let c=false;for(const r of p)if(inRing(r,x,y))c=!c;if(c)return f}}return null};
+  // land particles on a ~1° grid, each tagged with its country
+  const land=[],lf=[];
+  for(let lat=-56;lat<=78;lat+=1){const st=1/Math.max(.25,Math.cos(lat*DEG)),o=((lat*7.3)%st+st)%st;
+    for(let lon=-180+o;lon<180;lon+=st){const f=hit(lon,lat);if(f){land.push(...uv(lon,lat));lf.push(f.idx)}}}
+  // border and coastline particles, sampled every ~0.6° along the arcs
+  const bord=[];
+  for(const a of arcs)for(let i=2;i<a.length;i+=2){const x0=a[i-2],y0=a[i-1],x1=a[i],y1=a[i+1];
+    const L=Math.hypot((x1-x0)*Math.cos((y0+y1)/2*DEG),y1-y0),n=Math.max(1,Math.round(L/.6));
+    for(let k=0;k<n;k++)bord.push(...uv(x0+(x1-x0)*k/n,y0+(y1-y0)*k/n))}
+  return{feats,hit,land:new Float32Array(land),lf:new Int16Array(lf),bord:new Float32Array(bord)}})
+  .catch(e=>{console.warn('globe data unavailable',e);return null}))}
+
+const CITIES=[['NYC',-74,40.7],['SFO',-122.4,37.8,-1],['TOR',-79.4,43.7,-1],['GRU',-46.6,-23.5],['LON',-.1,51.5,-1],['FRA',8.7,50.1],
+  ['JNB',28,-26.2],['DXB',55.3,25.3,-1],['BOM',72.9,19.1],['SIN',103.8,1.35],['TYO',139.7,35.7],['SYD',151.2,-33.9]]
+  .map(([n,lon,lat,side])=>({n,v:uv(lon,lat),side:side||1}));
+
+function orb(canvas){
+  const ctx=canvas.getContext('2d');let W=0,H=0,q=1,bw=0,bh=0,acc=null,img=null,raf=0,run=false,last=0,geo=null,t=0;
+  const hash=i=>{const s=Math.sin(i*12.9898)*43758.5453;return s-Math.floor(s)};
+  // surface particles: kind 0 land, 1 border, 2 ocean. Ocean ones move, so they keep lon/lat.
+  let N=0,PX,PY,PZ,KIND,FEAT,SEED,OX,OY,VX,VY,SX,SY;
+  const OCN=2400,olon=new Float32Array(OCN),olat=new Float32Array(OCN),ospd=new Float32Array(OCN);
+  for(let i=0;i<OCN;i++){const y=1-2*(i+.5)/OCN,lat=Math.asin(y);olat[i]=lat;olon[i]=(i*2.39996323)%(2*Math.PI);
+    const band=Math.abs(lat)<.4?-1:1;ospd[i]=band*(.012+hash(i+3)*.02)}
+  const dust=[];
+  for(let i=0;i<1700;i++){const u=Math.random()*2-1,th=Math.random()*Math.PI*2,rr=Math.sqrt(1-u*u),
+    near=i<1200,d=near?1.02+Math.pow(Math.random(),3)*.2:1.28+Math.random()*.6;
+    dust.push([Math.cos(th)*rr*d,u*d,Math.sin(th)*rr*d,Math.random(),near?1:0])}
+  function build(){const L=geo?geo.land.length/3:0,Bn=geo?geo.bord.length/3:0;N=L+Bn+OCN;
+    PX=new Float32Array(N);PY=new Float32Array(N);PZ=new Float32Array(N);KIND=new Uint8Array(N);FEAT=new Int16Array(N).fill(-1);SEED=new Float32Array(N);
+    OX=new Float32Array(N);OY=new Float32Array(N);VX=new Float32Array(N);VY=new Float32Array(N);SX=new Float32Array(N);SY=new Float32Array(N);
+    let j=0;
+    for(let i=0;i<L;i++,j++){PX[j]=geo.land[i*3];PY[j]=geo.land[i*3+1];PZ[j]=geo.land[i*3+2];FEAT[j]=geo.lf[i];SEED[j]=hash(j+1)}
+    for(let i=0;i<Bn;i++,j++){PX[j]=geo.bord[i*3];PY[j]=geo.bord[i*3+1];PZ[j]=geo.bord[i*3+2];KIND[j]=1;SEED[j]=hash(j+1)}
+    for(let i=0;i<OCN;i++,j++){KIND[j]=2;SEED[j]=hash(i+7)}}
+  build();
+  const SPIN=.07,mouse={x:0,y:0,tx:0,ty:0},rot={yaw:-.95,vel:SPIN,drag:false,lx:0,ly:0,lt:0,moved:0,tilt:.2};
+  const ptr={x:-1e4,y:-1e4,on:false},hov={f:null,a:0,idx:-1},intro={e:1,v:0},sp={s:0,v:0,target:0},pv={x:0,y:0,set:false};
+  let flights=[],ripples=[],rings=[],nextAt=.4,at=CITIES[4],R=1,cx=0,cy=0,cY=1,sY=0,cT=1,sT=0,energy=0;
+  const P=[0,0,0];
+  const view=(x,y,z,o)=>{const x1=x*cY+z*sY,z1=z*cY-x*sY;o[0]=x1;o[1]=y*cT-z1*sT;o[2]=y*sT+z1*cT;return o};
+  const SH=[.04,.36,.2],IM=[.32,.8,.53],LI=[.62,.96,.76],WH=[1,.97,.91],YL=[1,.84,.25];
+  const mix3=(a,b,k)=>[a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k,a[2]+(b[2]-a[2])*k];
+  function size(){const b=canvas.getBoundingClientRect();W=b.width;H=b.height;if(!W||!H)return;
+    q=Math.min(devicePixelRatio||1,1.5);bw=Math.max(2,Math.round(W*q));bh=Math.max(2,Math.round(H*q));
+    canvas.width=bw;canvas.height=bh;acc=new Float32Array(bw*bh*3);img=ctx.createImageData(bw,bh)}
+  function splat(x,y,r,g,b){x*=q;y*=q;const ix=x|0,iy=y|0;if(ix<0||iy<0||ix>=bw-1||iy>=bh-1)return;
+    const fx=x-ix,fy=y-iy,w00=(1-fx)*(1-fy),w10=fx*(1-fy),w01=(1-fx)*fy,w11=fx*fy,o=(iy*bw+ix)*3,o2=o+bw*3;
+    acc[o]+=r*w00;acc[o+1]+=g*w00;acc[o+2]+=b*w00;acc[o+3]+=r*w10;acc[o+4]+=g*w10;acc[o+5]+=b*w10;
+    acc[o2]+=r*w01;acc[o2+1]+=g*w01;acc[o2+2]+=b*w01;acc[o2+3]+=r*w11;acc[o2+4]+=g*w11;acc[o2+5]+=b*w11}
+  const RING=[[1,0],[.5,.87],[-.5,.87],[-1,0],[-.5,-.87],[.5,-.87]];
+  function dot(x,y,c,a,sz){if(a<=.002)return;let r=c[0]*a,g=c[1]*a,b=c[2]*a;
+    if(!sz||sz<1.35){splat(x,y,r,g,b);return}
+    const k=(sz-1)*.5,area=Math.min(4,sz*sz*.55);r*=area;g*=area;b*=area;
+    splat(x,y,r*.4,g*.4,b*.4);for(const[u,v]of RING)splat(x+u*k,y+v*k,r*.1,g*.1,b*.1)}
+  // push a screen point away from the hover pivot (gentle, so the country stays readable)
+  let QX=0,QY=0;
+  const spread=(x,y,w)=>{QX=x;QY=y;if(sp.s<.001&&sp.s>-.001)return;const dx=x-pv.x,dy=y-pv.y,d=Math.hypot(dx,dy)+.001;
+    const amt=sp.s*w*(4+30*Math.exp(-d*d/7000))*Math.min(1,d/10);QX=x+dx/d*amt;QY=y+dy/d*amt};
+  const slerp=(a,b,om,s,o)=>{const k=Math.sin(om),u=Math.sin((1-s)*om)/k,w=Math.sin(s*om)/k;
+    o[0]=a[0]*u+b[0]*w;o[1]=a[1]*u+b[1]*w;o[2]=a[2]*u+b[2]*w;return o};
+  const ease=s=>s<.5?2*s*s:1-Math.pow(-2*s+2,2)/2;
+  const ang=(a,b)=>Math.acos(Math.max(-1,Math.min(1,a[0]*b[0]+a[1]*b[1]+a[2]*b[2])));
+  function launch(from,to){const om=ang(from.v,to.v);if(om<.05)return;flights.push({a:from.v,b:to.v,om,h:.05+.2*om/Math.PI,p:0,dur:2.6+om*1.4,id:Math.random()*1e3})}
+  function nextFlight(){const opts=CITIES.filter(c=>c!==at&&ang(c.v,at.v)>.45&&ang(c.v,at.v)<2.4);
+    const to=opts.length?opts[Math.floor(Math.random()*opts.length)]:CITIES[(CITIES.indexOf(at)+5)%CITIES.length]||CITIES[4];launch(at,to);at=to}
+  const arcPt=(f,s,o)=>{slerp(f.a,f.b,f.om,s,o);const k=1+f.h*Math.sin(Math.PI*s);view(o[0]*k,o[1]*k,o[2]*k,o);
+    return o[2]>0||o[0]*o[0]+o[1]*o[1]>1};
+  function frame(dt){
+    if(!W)size();if(!acc)return;acc.fill(0);t+=dt;
+    mouse.x+=(mouse.tx-mouse.x)*.04;mouse.y+=(mouse.ty-mouse.y)*.04;
+    sp.v+=(1.2*(sp.target-sp.s)-1.35*sp.v)*dt;sp.s+=sp.v*dt;
+    if(sp.target>0){if(!pv.set){pv.x=ptr.x;pv.y=ptr.y;pv.set=true}const k=1-Math.exp(-dt/.8);pv.x+=(ptr.x-pv.x)*k;pv.y+=(ptr.y-pv.y)*k}
+    if(!rot.drag){const want=ptr.on?0:SPIN;rot.vel+=(want-rot.vel)*(1-Math.exp(-dt/(ptr.on?.8:2.4)));rot.yaw+=rot.vel*dt}
+    hov.a+=((hov.f&&ptr.on?1:0)-hov.a)*(1-Math.exp(-dt/.25));if(hov.f)hov.idx=hov.f.idx;
+    if(intro.e!==1||intro.v){intro.v+=(45*(1-intro.e)-12*intro.v)*dt;intro.e+=intro.v*dt;
+      if(Math.abs(1-intro.e)<.001&&Math.abs(intro.v)<.001){intro.e=1;intro.v=0}}
+    const e=intro.e,ea=Math.min(1,Math.max(0,e));
+    R=Math.min(W,H)*.34;cx=W/2;cy=H*.47;
+    const Y=rot.yaw+mouse.x*.2,T=rot.tilt+mouse.y*.12;cY=Math.cos(Y);sY=Math.sin(Y);cT=Math.cos(T);sT=Math.sin(T);
+    for(let i=rings.length-1;i>=0;i--)if(t-rings[i].t0>1.6)rings.splice(i,1);
+    const live=energy>0;energy=0;
+    const L0=-.45,L1=.5,L2=.74,moving=sp.s>.001||sp.s<-.001;
+    // surface
+    for(let j=0;j<N;j++){const kind=KIND[j],seed=SEED[j];let x,y,z;
+      if(kind===2){const o=j-(N-OCN);olon[o]+=ospd[o]*dt;const la=olat[o]+.04*Math.sin(t*.3+olon[o]*3),c=Math.cos(la);
+        x=c*Math.sin(olon[o]);y=Math.sin(la);z=c*Math.cos(olon[o])}else{x=PX[j];y=PY[j];z=PZ[j]}
+      const k=(1+(kind===0?.008*Math.sin(t*1.1+seed*40):0))*(e<1?1+(1-e)*(seed-.3)*1.4:1);
+      view(x*k,y*k,z*k,P);const nz=P[2],front=nz>0;
+      if(!front&&kind===2)continue;
+      let px=cx+P[0]*R,py=cy-P[1]*R;SX[j]=px;SY[j]=py;
+      if(live||OX[j]||OY[j]){VX[j]+=(-100*OX[j]-8*VX[j])*dt;VY[j]+=(-100*OY[j]-8*VY[j])*dt;OX[j]+=VX[j]*dt;OY[j]+=VY[j]*dt;
+        if(Math.abs(OX[j])+Math.abs(OY[j])+Math.abs(VX[j])+Math.abs(VY[j])<.02)OX[j]=OY[j]=VX[j]=VY[j]=0;else energy++}
+      px+=OX[j];py+=OY[j];
+      if(moving){spread(px,py,(.7+.6*seed)*(front?1:.5));px=QX;py=QY}
+      const light=front?Math.max(0,P[0]*L0+P[1]*L1+nz*L2):0,rim=front?Math.pow(1-nz,3)*Math.max(0,-P[0]*.55-P[1]*.85):0;
+      let boost=0;for(const r of rings){const age=t-r.t0,dd=Math.hypot(px-r.x,py-r.y)-age*420;boost+=Math.exp(-dd*dd/600)*(1-age/1.6)}
+      const tw=.8+.2*Math.sin(t*2+seed*50);
+      if(kind===0){const hl=FEAT[j]===hov.idx?hov.a:0;
+        let a=(front?(.2+.6*light)*Math.min(1,nz*4+.15)+rim*1.3:.05)*tw+boost*.8;a*=ea;
+        let c=mix3(IM,LI,light*.8);if(hl>0)c=mix3(c,YL,hl),a*=1+hl*(front?.9:0);
+        dot(px,py,c,a,.9+Math.pow(seed,6)*1.8+rim*.8+hl*.4)}
+      else if(kind===1){let a=(front?(.28+.4*light)*Math.min(1,nz*4+.1)+rim*1.2:.035)*ea*(.85+.15*Math.sin(t*1.6-j*.05))+boost;
+        dot(px,py,mix3(LI,WH,.3+rim*.5),a,.9)}
+      else{const a=(.05+.07*light)*Math.min(1,nz*3)*ea*tw+boost*.5;dot(px,py,mix3(SH,IM,.6),a,.9+Math.pow(seed,8)*1.2)}}
+    // atmosphere dust
+    for(const[dx0,dy0,dz0,r,near]of dust){const drift=(near?.02:.04)*Math.sin(t*.25+dx0*7+dz0*5+r*6);
+      view(dx0*(1+drift),dy0*(1+drift),dz0*(1+drift),P);
+      const nl=Math.max(0,(P[0]*-.55-P[1]*.85)/Math.hypot(P[0],P[1],.001));
+      let px=cx+P[0]*R,py=cy-P[1]*R;if(moving){spread(px,py,(near?1.1:1.3)*(.7+.6*r));px=QX;py=QY}
+      dot(px,py,mix3(LI,WH,nl*.5),(near?.05+nl*.2:.04+r*.06)*(P[2]>0?1:.5)*ea,.9+Math.pow(r,5)*2)}
+    // flights as particle streams
+    if(!reduce&&run){nextAt-=dt;if(nextAt<=0&&flights.length<5){nextFlight();nextAt=1.6+Math.random()*.8}}
+    for(let j=flights.length-1;j>=0;j--){const f=flights[j],prev=f.p;f.p+=dt/f.dur;
+      if(prev<1&&f.p>=1)ripples.push({v:f.b,t:0});if(f.p>=1.55){flights.splice(j,1);continue}
+      const head=ease(Math.min(1,f.p)),tail=ease(Math.min(1,Math.max(0,(f.p-.5)/1.05))),fade=(f.p>1.3?1-(f.p-1.3)/.25:1)*ea;
+      for(let k=0;k<=36;k++)if(arcPt(f,k/36,P))dot(cx+P[0]*R,cy-P[1]*R,LI,.07*fade);
+      const M=70;
+      for(let k=0;k<=M;k++){const u=k/M,s=tail+(head-tail)*u;if(!arcPt(f,s,P))continue;
+        const hs=hash(f.id+k),sc=(1-u)*(1-u)*7,wob=Math.sin(t*3+hs*20);
+        const px=cx+P[0]*R+(hs-.5)*sc+wob*sc*.3,py=cy-P[1]*R+(hash(f.id+k+.5)-.5)*sc;
+        dot(px,py,mix3(YL,WH,u*u*.6),Math.pow(u,1.4)*.9*fade,.9+u*1.1)}
+      if(f.p<1&&arcPt(f,head,P)){const x=cx+P[0]*R,y=cy-P[1]*R;dot(x,y,WH,1.4*ea,3.2);dot(x,y,YL,.5*ea,5.5)}}
+    // tone map the light buffer to transparent pixels; on the light theme the same light is drawn as dark ink
+    const d=img.data,n=bw*bh,LT=document.documentElement.dataset.theme==='light',dk=LT?.36*255:255,am=LT?3.6:2.1;
+    for(let p=0,o=0,j=0;p<n;p++,o+=3,j+=4){const r=acc[o],g=acc[o+1],b=acc[o+2];
+      if(r+g+b<.002){d[j+3]=0;continue}
+      const vr=r/(1+r*.55),vg=g/(1+g*.55),vb=b/(1+b*.55),m=Math.max(vr,vg,vb,1e-4),a=Math.min(1,m*am);
+      d[j]=vr/m*dk;d[j+1]=vg/m*dk;d[j+2]=vb/m*dk;d[j+3]=a*255}
+    ctx.putImageData(img,0,0);
+    // crisp overlay in CSS pixels: soft halo behind, landing ripples, cities, hover label
+    const TC=LT?{tx:'24,28,26',ring:'30,120,75',yl:'176,124,0',bg:'rgba(250,250,247,.92)',halo:'60,160,100'}:{tx:'240,238,228',ring:'158,245,194',yl:'255,214,64',bg:'rgba(8,8,8,.85)',halo:'82,204,135'};
+    ctx.setTransform(q,0,0,q,0,0);ctx.globalAlpha=ea;
+    ctx.globalCompositeOperation='destination-over';
+    const g=ctx.createRadialGradient(cx,cy,R*.7,cx,cy,R*1.35);g.addColorStop(0,`rgba(${TC.halo},.07)`);g.addColorStop(.75,`rgba(${TC.halo},.05)`);g.addColorStop(1,`rgba(${TC.halo},0)`);
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,R*1.35,0,7);ctx.fill();ctx.globalCompositeOperation='source-over';
+    for(let j=ripples.length-1;j>=0;j--){const r=ripples[j];r.t+=dt;if(r.t>1.6){ripples.splice(j,1);continue}
+      view(...r.v,P);if(P[2]<0)continue;const k=r.t/1.6;
+      ctx.strokeStyle=`rgba(${TC.yl},${(1-k)*.8})`;ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(cx+P[0]*R,cy-P[1]*R,3+k*18,0,7);ctx.stroke()}
+    ctx.font='500 9.5px "Geist Mono", ui-monospace, monospace';ctx.textBaseline='middle';
+    for(const c of CITIES){view(...c.v,P);if(P[2]<.05)continue;const x=cx+P[0]*R,y=cy-P[1]*R,a=Math.min(1,P[2]*2);
+      ctx.fillStyle=`rgba(${TC.tx},${a*.95})`;ctx.beginPath();ctx.arc(x,y,1.8,0,7);ctx.fill();
+      ctx.strokeStyle=`rgba(${TC.ring},${a*.35})`;ctx.lineWidth=1;ctx.beginPath();ctx.arc(x,y,4.5+Math.sin(t*2+c.v[0]*9)*.8,0,7);ctx.stroke();
+      ctx.fillStyle=`rgba(${TC.tx},${a*.55})`;ctx.textAlign=c.side>0?'left':'right';ctx.fillText(c.n,x+8*c.side,y)}
+    ctx.textAlign='left';
+    if(hov.f&&hov.a>.05){const tx=hov.f.name.toUpperCase(),w=ctx.measureText(tx).width;let x=ptr.x+16,y=ptr.y-18;if(x+w+18>W)x=ptr.x-w-34;
+      ctx.globalAlpha=ea*hov.a;ctx.fillStyle=TC.bg;ctx.fillRect(x,y-9,w+18,18);ctx.strokeStyle=`rgba(${TC.yl},.5)`;ctx.lineWidth=1;ctx.strokeRect(x+.5,y-8.5,w+17,17);
+      ctx.fillStyle=`rgb(${TC.yl})`;ctx.fillRect(x+6,y-2,4,4);ctx.fillStyle=`rgba(${TC.tx},.95)`;ctx.fillText(tx,x+14,y)}
+    ctx.globalAlpha=1;ctx.setTransform(1,0,0,1,0,0);
+  }
+  function invert(x,y){const vx=(x-cx)/R,vy=(cy-y)/R,d=vx*vx+vy*vy;if(d>1)return null;const vz=Math.sqrt(1-d);
+    const y0=vy*cT+vz*sT,z1=-vy*sT+vz*cT,x0=vx*cY-z1*sY,z0=vx*sY+z1*cY;
+    return{v:[x0,y0,z0],lon:Math.atan2(x0,z0)/DEG,lat:Math.asin(Math.max(-1,Math.min(1,y0)))/DEG}}
+  function burst(x,y){rings.push({x,y,t0:t});energy=1;
+    for(let j=0;j<N;j++){const dx=SX[j]-x,dy=SY[j]-y,d=Math.hypot(dx,dy);if(d>150)continue;
+      const f=Math.pow(1-d/150,2)*(.6+SEED[j]*.8);VX[j]+=dx/(d+1)*f*700;VY[j]+=dy/(d+1)*f*700-f*100}}
+  const local=ev=>{const b=canvas.getBoundingClientRect();return[ev.clientX-b.left,ev.clientY-b.top]};
+  canvas.addEventListener('pointermove',ev=>{const[x,y]=local(ev);ptr.x=x;ptr.y=y;
+    if(rot.drag){const now=performance.now(),dx=ev.clientX-rot.lx,dy=ev.clientY-rot.ly,dtm=Math.max(8,now-rot.lt)/1000;
+      rot.moved+=Math.abs(dx)+Math.abs(dy);rot.yaw+=dx*.006;rot.vel=dx*.006/dtm;
+      rot.tilt=Math.max(-.6,Math.min(.9,rot.tilt+dy*.004));rot.lx=ev.clientX;rot.ly=ev.clientY;rot.lt=now;hov.f=null;return}
+    const g=invert(x,y),touch=ev.pointerType==='touch';ptr.on=!!g&&!touch;hov.f=g&&geo?geo.hit(g.lon,g.lat):null;
+    const near=Math.hypot(x-cx,y-cy)<R*1.2;if(near&&!touch&&!reduce)sp.target=1;else{sp.target=0;pv.set=false}
+    if(reduce)frame(0)});
+  canvas.addEventListener('pointerdown',ev=>{sp.target=0;rot.drag=true;rot.lx=ev.clientX;rot.ly=ev.clientY;rot.lt=performance.now();rot.moved=0;rot.vel=0;
+    canvas.setPointerCapture(ev.pointerId);canvas.style.cursor='grabbing'});
+  const up=ev=>{if(!rot.drag)return;rot.drag=false;canvas.style.cursor='';
+    if(rot.moved<6){const[x,y]=local(ev),g=invert(x,y);
+      if(g&&!reduce){burst(x,y);launch(at,{v:g.v});at={n:'',v:g.v}}}
+    else if(performance.now()-rot.lt>80)rot.vel=0};
+  canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up);
+  canvas.addEventListener('pointerleave',()=>{ptr.on=false;hov.f=null;sp.target=0;pv.set=false});
+  addEventListener('resize',()=>{W=0;if(!run)frame(0)});
+  addEventListener('themechange',()=>{if(!run)frame(0)});
+  addEventListener('pointermove',ev=>{mouse.tx=(ev.clientX/innerWidth-.5);mouse.ty=(ev.clientY/innerHeight-.5)});
+  function loop(now){raf=requestAnimationFrame(loop);const dt=Math.min(.05,(now-(last||now))/1000);last=now;
+    try{frame(dt)}catch(err){console.error('globe frame',err);flights=[];ripples=[];W=0}}
+  loadGeo().then(g=>{geo=g;build();if(!run)frame(0)});
+  return{start(){if(run)return;W=0;
+      if(reduce){intro.e=1;intro.v=0;flights=[];at=CITIES[4];
+        for(const[a,b,p]of[[0,4,.62],[5,8,1.15],[8,9,.45],[9,10,.85],[3,0,.3]]){launch(CITIES[a],CITIES[b]);flights[flights.length-1].p=p}
+        frame(0);return}
+      run=true;last=0;
+      intro.e=0;intro.v=0;
+      raf=requestAnimationFrame(loop)},
+    stop(){run=false;cancelAnimationFrame(raf)}}
+}
+const orbs=$$('canvas.orb').map(c=>({c,o:orb(c)}));
+function orbsSync(){orbs.forEach(({c,o})=>c.closest('section').classList.contains('on')?o.start():o.stop())}
+document.addEventListener('visibilitychange',()=>document.hidden?orbs.forEach(({o})=>o.stop()):orbsSync());
+addEventListener('hashchange',()=>setTimeout(orbsSync,0));
+addEventListener('hashchange',show);
+addEventListener('resize',()=>{movePill($('.links a[aria-current]'),true);const t=$('[data-tab][aria-selected=true]');if(t)moveTab(t,true)});
+document.fonts.ready.then(()=>{show();orbsSync();moveTab($('[data-tab]'),true);movePill($('.links a[aria-current]'),true)});
+</script>
+</body>
+</html>

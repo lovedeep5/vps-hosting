@@ -1,0 +1,157 @@
+# Managed Docker App Hosting Platform: Plan
+
+Status: building the UI with mock data (Phase U). Real functionality starts only after every screen is done and signed off. One step at a time; each step is signed off before the next starts.
+
+## 1. Product
+Users pick an app from a marketplace and a server size, then pay. We provision a dedicated VPS, deploy the app, and give the user a simple dashboard for updates, backups, env vars, domains, and logs. Marketing says "easy-install apps"; individual apps are not advertised by name beyond the catalog listing.
+
+Rules:
+- **One VPS per user instance, no exceptions.**
+- **Any Docker app can be added via a template** (data, not code). No app is special-cased in platform code.
+- Self-serve only: no done-for-you services.
+
+## 2. Decisions made
+| Topic | Decision |
+|---|---|
+| Domains | `app.<brand>` dashboard; `*.<brand>` for instances; users can connect their own domain from the dashboard |
+| Providers | Hetzner first, then DigitalOcean, InterServer, AWS Lightsail, behind one `ProviderDriver` interface (add one at a time) |
+| Pricing | Provider price x 1.33, rounded up. Markup editable from admin (per tier and provider), with price history |
+| Tiers | Our own tiers (S/M/L...) mapped to provider, region, and SKU. Not a direct mapping of provider sizes |
+| Launch apps | 2 apps. n8n is **pending license** (see section 5). Second app: simple, TBD |
+| Repo | https://github.com/lovedeep5/vps-hosting.git (monorepo: `web`, `api`, `worker`, `agent` + shared packages) |
+| Queue | BullMQ on Redis + Postgres outbox |
+| Backup storage | S3-compatible (AWS S3, Cloudflare R2, etc.) |
+| Trial | 5-10 days |
+| Cancellation | At end of billing period, or during trial |
+| Refunds | None |
+| Data retention | 30 days after subscription end, then deleted |
+| Payments / Auth | Stripe / Clerk |
+| CI/CD | Dokploy deploys **our control-plane app only**. It never touches customer servers |
+
+## 3. Architecture (summary)
+- **Web:** Next.js, Tailwind, shadcn/ui, Motion, Zustand. One app for users and admin (role-gated). Look and motion follow `style-guide-v4.html` (dark and light themes).
+- **Web data flow (fixed from day one):** `mocks/` (typed fake data) > `api/` (one function per endpoint, returns typed promises; mock or real chosen in one place) > Zustand stores (call the API, hold data + loading/error) > components (read stores only). Components never import mocks or call fetch. Going live = replace the mock implementation inside `api/`; stores and UI stay unchanged.
+- **API:** TypeScript modular monolith. Postgres is the source of truth; Redis for queues and pub/sub.
+- **Events:** each state change writes to Postgres and an `outbox` in one transaction; a relay publishes to BullMQ. Idempotent workers, backoff retries, dead-letter queue, admin retry.
+- **Schedulers (cron):** backups, update checks, usage, dunning, cleanup, retention deletes.
+- **Realtime:** WebSocket/SSE gateway fed by Redis pub/sub (status, progress, logs).
+- **Agent (Go binary) on every customer VPS:** connects outbound to the control plane. Runs `docker compose`, writes `.env`, takes backups, health checks, streams logs and metrics, manages Caddy for SSL and custom domains. Per-server token; commands signed by the control plane.
+- **Provisioning:** provider driver creates VM, cloud-init installs Docker and the agent, Cloudflare DNS record, agent registers, app template deploys.
+- **Resource state machine:** `ordered > provisioning > deploying > running > updating > failed > suspended > deleted`.
+- **Update saga:** backup > pull image > recreate > health check > automatic rollback on failure.
+- **Observability:** Sentry, Prometheus/Grafana, Loki, Uptime Kuma, PostHog.
+- **Security:** envelope-encrypted secrets (never shown again after save), RBAC, audit log, rate limits.
+
+## 4. Build plan (one slice at a time)
+Order: **Phase U (all UI on mock data) first**, then Phases 0-9 wire each screen to real functionality. In Phases 1-7 the UI already exists, so each step becomes "replace the mock API functions + build the backend for that screen".
+
+Each step: short spec (screens, states, data/API shape, "done when" checklist) approved first, then build + tests, then sign-off.
+
+**Phase U: UI with mock data**
+- [x] U.0 Web app scaffold: Next.js + Tailwind + shadcn/ui themed to the style guide (tokens, dark/light, fonts, Motion), data layer skeleton (types, mocks, api, stores)
+- [x] U.1 App shell (top nav, theme toggle, account menu) + Dashboard home (globe hero, stats, usage chart, storage, instances table; loading, empty, error states)
+- [ ] U.2 App catalog + app detail
+- [ ] U.3 New instance: size/region picker + order summary
+- [ ] U.4 Instance detail: overview, backups, environment, domain, logs tabs; update flow
+- [ ] U.5 Billing
+- [ ] U.6 Auth screens: signup, login, forgot password
+- [ ] U.7 Account and profile settings
+- [ ] U.8 Admin screens (users, instances, jobs, catalog, pricing, analytics)
+- [ ] U.9 UI review pass: both themes, mobile, reduced motion, accessibility
+
+**Phase 0: Foundations**
+- 0.1 Repo, environments, CI/CD through Dokploy
+- 0.2 Postgres and migrations, Redis/BullMQ skeleton
+- 0.3 Shared types package (move web types so API and web use the same ones)
+
+**Phase 1: Accounts and shell**
+- 1.1 Signup page
+- 1.2 Login page and forgot password
+- 1.3 Clerk webhook (sync users into DB)
+- 1.4 App shell (sidebar, header, empty states)
+- 1.5 Dashboard home
+- 1.6 Account and profile settings
+
+**Phase 2: Catalog and ordering**
+- 2.1 App catalog page
+- 2.2 App detail and plan/size picker
+- 2.3 Stripe checkout and webhook handling (with trial)
+- 2.4 Order confirmation and status page
+
+**Phase 2.5: App template spec (BRAINSTORM LATER, see section 6)**
+- Design the template format and package the first 2 apps against it. Must be settled before Phase 3.4.
+
+**Phase 3: Provisioning pipeline (the core)**
+- 3.1 Provider driver (Hetzner) and cloud-init
+- 3.2 Agent: registration and heartbeat
+- 3.3 DNS and SSL
+- 3.4 Template engine and first deploy
+- 3.5 Real-time progress to UI, retries and failure handling
+
+**Phase 4: Instances**
+- 4.1 Instances list page
+- 4.2 Instance overview (status, URL, health)
+- 4.3 Start, stop, restart
+- 4.4 Logs and metrics
+
+**Phase 5: Operations**
+- 5.1 Environment variables
+- 5.2 Manual backup, then scheduled backups
+- 5.3 Restore (with preview of what gets overwritten)
+- 5.4 Update with automatic backup and rollback
+- 5.5 Custom domain connect
+- 5.6 Resize and delete (30-day retention)
+
+**Phase 6: Billing**
+- 6.1 Billing page and Stripe portal
+- 6.2 Failed payments, dunning, suspend, resume
+- 6.3 Cancellation and data export
+
+**Phase 7: Admin**
+- 7.1 Admin shell and role gating
+- 7.2 Users and instances views, impersonation
+- 7.3 Job queue, failures, manual retry
+- 7.4 Catalog editor (enable/disable apps) and audit log
+- 7.5 Pricing and markup control
+- 7.6 Analytics (MRR, churn, usage)
+
+**Phase 8: More providers**
+- DigitalOcean, InterServer, Lightsail: one at a time, verifying API coverage first
+
+**Phase 9: Hardening and launch**
+- 9.1 Email notifications
+- 9.2 Alerts, monitoring, status page
+- 9.3 Security pass (rate limits, secrets, abuse handling, trial abuse)
+- 9.4 Docs, legal pages (terms with no-refund policy), private beta
+
+Cross-cutting for every step: audit logging, error handling, tests.
+
+## 5. Licensing (check per app before enabling)
+- **n8n: PENDING.** The Sustainable Use License does not allow hosting n8n as a paid service where customers build their own workflows. Not advertising it by name does not change that. A commercial agreement (n8n Embed) is needed. Contact license@n8n.io, ideally with the exact model (separate VPS per customer) and get the answer in writing. The existing n8nautomation.cloud business should be checked at the same time. Launch without n8n if no written approval.
+- Every catalog template has a license field (`commercial_hosting: yes | no | pending` plus a link). Apps without `yes` cannot be enabled.
+- Candidate second app (verify each license first): Ghost (MIT), Uptime Kuma, Plausible, Umami.
+
+## 6. Brainstorm later: App template system
+Goal: adding or removing an app should be very easy for any Docker image.
+
+Research so far (not yet verified against official repos): Dokploy, Coolify, Runtipi, CapRover, and Umbrel/ZimaOS all use a plain Docker Compose file plus a small manifest, kept in a git repo of per-app folders.
+
+Direction to discuss:
+- Plain Compose file plus our own manifest (YAML/JSON).
+- Manifest fields: metadata and logo; license status; min tier and architecture; variables (text, secret, generated, domain) with generators; backup volumes and dump commands; health check; post-deploy URL; update policy and upgrade paths.
+- Templates live in a git repo, are validated against a schema, and sync into the DB. Admin enables or disables each app.
+- CI per template: lint the schema, boot in a throwaway container, check the health endpoint.
+- Complex apps (queues, workers, special upgrade steps) need per-app hooks. Promise "apps we have tested", not "any Docker image".
+- Reuse: use Dokploy/Coolify catalogs as reference only. **Verify the license of the Dokploy templates repo and Coolify's templates directory first**, and write our own manifests with credit. App license is a separate check.
+- Unchecked: Cloudron's packaging model (mature backup and upgrade handling), Umbrel manifest details.
+
+## 7. Open questions
+1. Brand name and domain
+2. Country, legal entity, currencies (decides Stripe account, tax: GST/VAT). Research needed
+3. Trial: card required upfront? Spending cap on trial servers to limit abuse (recommended)
+4. Can users choose the server region, or a single default for now?
+5. Second launch app
+6. Single login per account, or team members per instance?
+7. Solo or team (affects step scoping)
+8. Margin check: 33% markup is about 25% gross margin before Stripe fees, backup storage, bandwidth, and support. Revisit pricing once costs are known. Admin markup control exists for this
+9. Provider API research per provider before its phase (InterServer in particular is unverified)

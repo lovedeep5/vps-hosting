@@ -1,0 +1,196 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* Theme is html[data-theme=dark|light], set before paint by the inline script in layout.tsx. */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+@custom-variant light (&:where([data-theme=light], [data-theme=light] *));
+
+/* Design tokens (style-guide-v4.html, motion.dev style). App names differ from the style guide
+   only where shadcn already uses the name: style-guide --muted = --dim, --accent = --highlight. */
+:root {
+  --ink: #080808;
+  --paper: oklch(.94 .008 96);
+  --raised: oklch(.18 .012 148);
+  --raised-2: oklch(.21 .012 148);
+  --line: oklch(.31 .012 148);
+  --dim: oklch(.69 .012 148);
+  --yellow: oklch(.88 .18 96);
+  --rind: oklch(.76 .15 155);
+  --watermelon: oklch(.67 .22 26.43);
+  --blueberry: oklch(.68 .18 255);
+  --dragonfruit: oklch(.72 .2 345);
+  /* text on yellow/fruit fills (dark in both themes), and light text on --on */
+  --on: #080808;
+  --on-2: oklch(.94 .008 96);
+  /* accents used as text or lines; darkened in light theme */
+  --highlight: var(--yellow);
+  --ok: var(--rind);
+  --warn: var(--yellow);
+  --bad: var(--watermelon);
+  --info: var(--blueberry);
+  --gut: clamp(20px, 5vw, 76px);
+  color-scheme: dark;
+
+  /* shadcn mapping */
+  --background: var(--ink);
+  --foreground: var(--paper);
+  --card: var(--ink);
+  --card-foreground: var(--paper);
+  --popover: var(--raised);
+  --popover-foreground: var(--paper);
+  --primary: var(--yellow);
+  --primary-foreground: var(--on);
+  --secondary: var(--raised);
+  --secondary-foreground: var(--paper);
+  --muted: var(--raised);
+  --muted-foreground: var(--dim);
+  --accent: var(--raised-2);
+  --accent-foreground: var(--paper);
+  --destructive: var(--bad);
+  --border: var(--line);
+  --input: var(--line);
+  --ring: var(--highlight);
+  --chart-1: var(--highlight);
+  --chart-2: var(--line);
+  --chart-3: var(--rind);
+  --chart-4: var(--blueberry);
+  --chart-5: var(--watermelon);
+  --radius: 0rem;
+}
+
+:root[data-theme=light] {
+  --ink: oklch(.975 .004 96);
+  --paper: oklch(.17 .01 148);
+  --raised: oklch(.95 .005 96);
+  --raised-2: oklch(.915 .006 96);
+  --line: oklch(.875 .008 96);
+  --dim: oklch(.5 .012 148);
+  --highlight: oklch(.6 .14 82);
+  --ok: oklch(.55 .14 155);
+  --warn: oklch(.6 .14 82);
+  --bad: oklch(.55 .2 27);
+  --info: oklch(.52 .17 255);
+  color-scheme: light;
+}
+
+@theme inline {
+  --font-sans: var(--font-tasa), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, Consolas, monospace;
+  --font-heading: var(--font-sans);
+
+  --color-ink: var(--ink);
+  --color-paper: var(--paper);
+  --color-raised: var(--raised);
+  --color-raised-2: var(--raised-2);
+  --color-line: var(--line);
+  --color-dim: var(--dim);
+  --color-yellow: var(--yellow);
+  --color-rind: var(--rind);
+  --color-watermelon: var(--watermelon);
+  --color-blueberry: var(--blueberry);
+  --color-dragonfruit: var(--dragonfruit);
+  --color-on: var(--on);
+  --color-on-2: var(--on-2);
+  --color-highlight: var(--highlight);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-info: var(--info);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  /* square corners everywhere */
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
+  --radius-2xl: 0;
+  --radius-3xl: 0;
+  --radius-4xl: 0;
+}
+
+/* Mono uppercase label (nav, buttons, tags, table heads) */
+@utility caps {
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: .12em;
+  font-size: 11px;
+  font-weight: 500;
+}
+@utility label {
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: .12em;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--dim);
+}
+@utility px-gut {
+  padding-inline: var(--gut);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    @apply font-sans;
+  }
+  body {
+    @apply bg-ink text-paper antialiased;
+    font-size: 15px;
+    line-height: 1.55;
+    overflow-x: hidden;
+  }
+  h1, h2, h3 {
+    font-weight: 700;
+    letter-spacing: -.02em;
+    line-height: 1.08;
+  }
+  h1 { font-size: clamp(34px, 4.4vw, 56px); }
+  h2 { font-size: 20px; letter-spacing: -.01em; }
+  :focus-visible {
+    outline: 1px solid var(--highlight);
+    outline-offset: 3px;
+  }
+}
+
+/* Theme switch: circle reveal driven from JS (see lib/theme.ts) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+@keyframes pulse-soft { 50% { opacity: .25; } }
+.pulse-soft { animation: pulse-soft 1.6s infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .pulse-soft { animation: none; }
+  /* entrances (Motion) jump to their final state */
+  [data-reveal] { opacity: 1 !important; transform: none !important; }
+  path[data-reveal] { stroke-dasharray: none !important; stroke-dashoffset: 0 !important; }
+  path[data-reveal][style*="fill"] { opacity: .08 !important; }
+}
