@@ -115,3 +115,14 @@ export interface CatalogApp {
   fromPrice: number;
   currency: string;
 }
+
+/** One line in the account's activity feed (newest first). */
+export interface ActivityEvent {
+  id: string;
+  /** ISO time */
+  at: string;
+  tone: "ok" | "warn" | "bad" | "info";
+  title: string;
+  detail?: string;
+  instanceId?: string;
+}

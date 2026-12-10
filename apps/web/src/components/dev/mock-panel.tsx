@@ -21,7 +21,7 @@ export function MockPanel() {
   };
 
   return (
-    <div className="fixed bottom-4 left-4 z-50 flex items-center border border-line bg-ink/90 backdrop-blur-md">
+    <div className="fixed right-4 bottom-4 z-50 flex items-center border border-line bg-ink/90 backdrop-blur-md">
       <span className="caps px-3 text-dim">Mock</span>
       {MOCK_SCENARIOS.map((s) => (
         <button

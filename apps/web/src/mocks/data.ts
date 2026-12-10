@@ -1,6 +1,6 @@
 // Fake data for Phase U. Only api/ may import this file.
 // Times are built relative to `now` (passed in at request time, never at module load or render).
-import type { Account, BillingSummary, CatalogApp, Instance, UsagePoint, UsageSummary } from "@/types";
+import type { Account, ActivityEvent, BillingSummary, CatalogApp, Instance, UsagePoint, UsageSummary } from "@/types";
 
 const min = 60_000;
 const hour = 60 * min;
@@ -183,3 +183,16 @@ export const mockCatalog: CatalogApp[] = [
     currency: "USD",
   },
 ];
+
+export function mockActivity(now: number): ActivityEvent[] {
+  const day = 24 * hour;
+  const at = (ms: number) => new Date(now - ms).toISOString();
+  return [
+    { id: "ev_6", at: at(12 * min), tone: "bad", title: "analytics stopped responding", detail: "Health check failing. Restart usually fixes this.", instanceId: "ins_analytics" },
+    { id: "ev_5", at: at(5 * hour), tone: "warn", title: "Update ready for status-page", detail: "Uptime Kuma 1.23.13 to 2.0.0", instanceId: "ins_status" },
+    { id: "ev_4", at: lastNight(now), tone: "ok", title: "Nightly backups finished", detail: "3 instances, 312 MB in total" },
+    { id: "ev_3", at: at(day + 6 * hour), tone: "info", title: "my-blog restarted", detail: "Restarted by you after changing mail settings", instanceId: "ins_blog" },
+    { id: "ev_2", at: at(3 * day), tone: "ok", title: "Invoice paid", detail: "$27.00, card ending 4242" },
+    { id: "ev_1", at: at(6 * day), tone: "info", title: "my-blog is live", detail: "Ghost 6.0 on Medium in Germany", instanceId: "ins_blog" },
+  ];
+}

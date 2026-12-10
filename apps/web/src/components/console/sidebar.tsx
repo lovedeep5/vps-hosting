@@ -1,0 +1,121 @@
+"use client";
+
+import { Plus } from "lucide-react";
+import { motion } from "motion/react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Suspense, useEffect } from "react";
+import { Logo } from "@/components/shell/logo";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { useAccount, useInstances } from "@/stores";
+import { describe } from "@/components/dashboard/status";
+import { BASE, NAV } from "./nav";
+
+/** Console sidebar: logo, New instance, sections, account. `onNavigate` closes the mobile drawer. */
+export function Sidebar({ className, onNavigate }: { className?: string; onNavigate?: () => void }) {
+  return (
+    <aside className={cn("flex flex-col border-r border-line bg-ink", className)}>
+      <div className="flex h-16 shrink-0 items-center border-b border-line px-5">
+        <Logo href={BASE} onClick={onNavigate} />
+      </div>
+      <div className="p-4">
+        <Link
+          href={`${BASE}/apps`}
+          onClick={onNavigate}
+          className={cn(buttonVariants({ variant: "primary", size: "sm" }), "w-full justify-between")}
+        >
+          New instance <Plus strokeWidth={1.8} />
+        </Link>
+      </div>
+      <Suspense fallback={<Links path={null} />}>
+        <ActiveLinks onNavigate={onNavigate} />
+      </Suspense>
+      <div className="mt-auto border-t border-line">
+        <div className="flex items-center gap-2.5 px-5 py-3.5 text-[13px] text-dim">
+          <span className="size-2 bg-ok" aria-hidden />
+          All systems normal
+        </div>
+        <AccountBlock />
+      </div>
+    </aside>
+  );
+}
+
+function ActiveLinks({ onNavigate }: { onNavigate?: () => void }) {
+  return <Links path={usePathname()} onNavigate={onNavigate} />;
+}
+
+function Links({ path, onNavigate }: { path: string | null; onNavigate?: () => void }) {
+  const instances = useInstances((s) => s.data);
+  const load = useInstances((s) => s.load);
+  useEffect(() => void load(), [load]);
+  const attention = instances?.filter((i) => describe(i, null).attention).length ?? 0;
+
+  return (
+    <nav aria-label="Console" className="grid gap-6 px-3 py-2">
+      {NAV.map((g) => (
+        <div key={g.section}>
+          <p className="label px-3 pb-2">{g.section}</p>
+          <ul className="grid gap-0.5">
+            {g.items.map((item) => {
+              const active = path !== null && item.match(path);
+              const Icon = item.icon;
+              return (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    onClick={onNavigate}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "relative flex h-10 items-center gap-3 px-3 text-[15px] transition-colors",
+                      active ? "text-paper" : "text-dim hover:bg-raised hover:text-paper",
+                    )}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="side-pill"
+                        className="absolute inset-0 border-l-2 border-yellow bg-raised-2"
+                        transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                      />
+                    )}
+                    <Icon strokeWidth={1.6} className="relative size-[18px]" />
+                    <span className="relative flex-1">{item.label}</span>
+                    {item.label === "Instances" && instances && (
+                      <span className="relative flex items-center gap-1.5 font-mono text-xs text-dim">
+                        {attention > 0 && <span className="pulse-soft size-1.5 bg-bad" aria-label={`${attention} need attention`} />}
+                        {instances.length}
+                      </span>
+                    )}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+function AccountBlock() {
+  const account = useAccount((s) => s.data);
+  const load = useAccount((s) => s.load);
+  useEffect(() => void load(), [load]);
+  const initials = account?.name
+    .split(/\s+/)
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
+  return (
+    <Link href={`${BASE}/settings`} className="flex items-center gap-3 border-t border-line px-5 py-4 transition-colors hover:bg-raised">
+      <span className="grid size-9 shrink-0 place-items-center bg-paper font-mono text-xs font-semibold text-ink">{initials ?? ""}</span>
+      <span className="min-w-0">
+        <span className="block truncate text-sm font-semibold">{account?.name ?? "…"}</span>
+        <span className="block truncate text-xs text-dim">{account?.email ?? ""}</span>
+      </span>
+    </Link>
+  );
+}

@@ -17,9 +17,21 @@ const SIZE = { small: "Small", medium: "Medium", large: "Large" } as const;
 const th = "caps pr-4 pb-3.5 text-left whitespace-nowrap text-dim";
 const td = "border-t border-line py-[18px] pr-4 align-middle whitespace-nowrap";
 
-export function InstancesTable({ instances, now }: { instances: Instance[] | null; now: number | null }) {
+/** `hrefBase` is where an instance page lives (marketing preview uses /instances, the console /dashboard/instances). */
+export function InstancesTable({
+  instances,
+  now,
+  hrefBase = "/instances",
+  empty,
+}: {
+  instances: Instance[] | null;
+  now: number | null;
+  hrefBase?: string;
+  /** shown as a single row when the list is empty */
+  empty?: React.ReactNode;
+}) {
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full border-collapse">
         <thead>
           <tr>
@@ -35,7 +47,15 @@ export function InstancesTable({ instances, now }: { instances: Instance[] | nul
         </thead>
         <tbody>
           {instances
-            ? instances.map((i, n) => <Row key={i.id} i={i} n={n} now={now} />)
+            ? instances.length === 0 && empty
+              ? (
+                  <tr>
+                    <td colSpan={6} className={cn(td, "py-10 text-center text-dim")}>
+                      {empty}
+                    </td>
+                  </tr>
+                )
+              : instances.map((i, n) => <Row key={i.id} i={i} n={n} now={now} href={`${hrefBase}/${i.id}`} />)
             : Array.from({ length: 3 }, (_, n) => (
                 <tr key={n} aria-hidden>
                   {[40, 24, 16, 24, 20, 14].map((w, c) => (
@@ -51,7 +71,7 @@ export function InstancesTable({ instances, now }: { instances: Instance[] | nul
   );
 }
 
-function Row({ i, n, now }: { i: Instance; n: number; now: number | null }) {
+function Row({ i, n, now, href }: { i: Instance; n: number; now: number | null; href: string }) {
   const d = describe(i, now);
   return (
     <motion.tr
@@ -62,7 +82,7 @@ function Row({ i, n, now }: { i: Instance; n: number; now: number | null }) {
       transition={{ duration: 0.55, ease: EASE_OUT, delay: 0.2 + n * 0.05 }}
     >
       <td className={cn(td, "group-hover:bg-raised")}>
-        <Link href={`/instances/${i.id}`} className="block font-semibold hover:underline">
+        <Link href={href} className="block font-semibold hover:underline">
           {i.name}
         </Link>
         <span className="text-dim">{i.domain}</span>
@@ -74,13 +94,13 @@ function Row({ i, n, now }: { i: Instance; n: number; now: number | null }) {
         <StatusTag tone={d.tone} text={d.text} pulse={d.pulse} />
       </td>
       <td className={cn(td, "pr-0 text-right group-hover:bg-raised")}>
-        <RowAction i={i} needsRestart={i.status === "running" && i.health === "down"} />
+        <RowAction i={i} href={href} needsRestart={i.status === "running" && i.health === "down"} />
       </td>
     </motion.tr>
   );
 }
 
-function RowAction({ i, needsRestart }: { i: Instance; needsRestart: boolean }) {
+function RowAction({ i, href, needsRestart }: { i: Instance; href: string; needsRestart: boolean }) {
   const restarting = useInstances((s) => !!s.restarting[i.id]);
   const restart = useInstances((s) => s.restart);
   const [failed, setFailed] = useState(false);
@@ -101,7 +121,7 @@ function RowAction({ i, needsRestart }: { i: Instance; needsRestart: boolean }) 
       </Button>
     );
   return (
-    <Link href={`/instances/${i.id}`} className={buttonVariants({ variant: "ghost", size: "sm" })}>
+    <Link href={href} className={buttonVariants({ variant: "ghost", size: "sm" })}>
       {i.updateAvailable ? "Review" : "Manage"}
     </Link>
   );
