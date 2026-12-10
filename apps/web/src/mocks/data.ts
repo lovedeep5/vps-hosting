@@ -1,6 +1,6 @@
 // Fake data for Phase U. Only api/ may import this file.
 // Times are built relative to `now` (passed in at request time, never at module load or render).
-import type { Account, ActivityEvent, BillingSummary, CatalogApp, Instance, UsagePoint, UsageSummary } from "@/types";
+import type { Account, ActivityEvent, CatalogApp, UsagePoint, UsageSummary } from "@/types";
 
 const min = 60_000;
 const hour = 60 * min;
@@ -10,53 +10,6 @@ function lastNight(now: number, hourOfDay = 3) {
   d.setHours(hourOfDay, 0, 0, 0);
   if (d.getTime() > now) d.setDate(d.getDate() - 1);
   return d.toISOString();
-}
-
-export function mockInstances(now: number): Instance[] {
-  const germany = { code: "de-fsn", name: "Germany" };
-  return [
-    {
-      id: "ins_analytics",
-      name: "analytics",
-      appId: "umami",
-      appName: "Umami",
-      size: "small",
-      region: germany,
-      domain: "analytics.yourbrand.com",
-      status: "running",
-      health: "down",
-      downSince: new Date(now - 12 * min).toISOString(),
-      lastBackupAt: lastNight(now),
-      monthlyPrice: 700,
-    },
-    {
-      id: "ins_status",
-      name: "status-page",
-      appId: "uptime-kuma",
-      appName: "Uptime Kuma",
-      size: "small",
-      region: germany,
-      domain: "status.example.com",
-      status: "running",
-      health: "healthy",
-      updateAvailable: { from: "1.23.13", to: "2.0.0" },
-      lastBackupAt: lastNight(now),
-      monthlyPrice: 700,
-    },
-    {
-      id: "ins_blog",
-      name: "my-blog",
-      appId: "ghost",
-      appName: "Ghost",
-      size: "medium",
-      region: germany,
-      domain: "my-blog.yourbrand.com",
-      status: "running",
-      health: "healthy",
-      lastBackupAt: lastNight(now),
-      monthlyPrice: 1300,
-    },
-  ];
 }
 
 const CPU = [22, 25, 18, 30, 42, 38, 55, 48, 35, 28, 33, 26, 18];
@@ -104,12 +57,6 @@ export function mockEmptyUsage(now: number): UsageSummary {
   };
 }
 
-export function mockBilling(now: number, empty: boolean): BillingSummary {
-  const next = new Date(now);
-  next.setMonth(next.getMonth() + 1, 1);
-  const ymd = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-01`;
-  return { currency: "USD", monthlyTotal: empty ? 0 : 2700, nextInvoiceAt: ymd };
-}
 
 export const mockAccount: Account = { id: "usr_1", name: "Lovedeep", email: "you@example.com" };
 
@@ -166,6 +113,102 @@ export const mockCatalog: CatalogApp[] = [
     currency: "USD",
   },
   {
+    id: "gitea",
+    name: "Gitea",
+    category: "Developer tools",
+    tagline: "Your own Git hosting, issues and CI.",
+    description: "Gitea is a light Git server with pull requests, issues, packages and Actions-compatible CI. Runs comfortably on the smallest size.",
+    features: ["Repositories, pull requests and reviews", "Issues, projects and wikis", "Actions-compatible CI runners", "Mirror from GitHub or GitLab"],
+    version: "1.22",
+    glyph: "git",
+    color: "watermelon",
+    website: "https://about.gitea.com",
+    license: { name: "MIT", commercialHosting: "yes", url: "https://github.com/go-gitea/gitea/blob/main/LICENSE" },
+    minSize: "small",
+    fromPrice: 700,
+    currency: "USD",
+  },
+  {
+    id: "vaultwarden",
+    name: "Vaultwarden",
+    category: "Security",
+    tagline: "Password manager for you and your team.",
+    description: "Vaultwarden works with the official Bitwarden apps and browser extensions. Share vaults with family or a small team.",
+    features: ["Works with Bitwarden apps", "Shared organisations and collections", "Two-factor login", "Encrypted attachments"],
+    version: "1.32",
+    glyph: "lock",
+    color: "yellow",
+    website: "https://github.com/dani-garcia/vaultwarden",
+    license: { name: "AGPL-3.0", commercialHosting: "yes", url: "https://github.com/dani-garcia/vaultwarden/blob/main/LICENSE.txt" },
+    minSize: "small",
+    fromPrice: 700,
+    currency: "USD",
+  },
+  {
+    id: "nextcloud",
+    name: "Nextcloud",
+    category: "Files",
+    tagline: "Files, calendar and contacts you control.",
+    description: "Nextcloud syncs files across devices and adds calendars, contacts and office documents. Needs at least the Medium size.",
+    features: ["Desktop and phone sync", "Calendar and contacts", "Share links with passwords", "Office documents in the browser"],
+    version: "30.0",
+    glyph: "cloud",
+    color: "blueberry",
+    website: "https://nextcloud.com",
+    license: { name: "AGPL-3.0", commercialHosting: "yes", url: "https://github.com/nextcloud/server/blob/master/COPYING" },
+    minSize: "medium",
+    fromPrice: 1300,
+    currency: "USD",
+  },
+  {
+    id: "listmonk",
+    name: "Listmonk",
+    category: "Email",
+    tagline: "Newsletters and mailing lists at any size.",
+    description: "Listmonk sends newsletters and transactional mail through your own SMTP provider. Fast, with templates and analytics.",
+    features: ["Lists, segments and double opt-in", "Templates with live preview", "Campaign analytics", "Bring your own SMTP"],
+    version: "4.1",
+    glyph: "mail",
+    color: "rind",
+    website: "https://listmonk.app",
+    license: { name: "AGPL-3.0", commercialHosting: "yes", url: "https://github.com/knadh/listmonk/blob/master/LICENSE" },
+    minSize: "small",
+    fromPrice: 700,
+    currency: "USD",
+  },
+  {
+    id: "metabase",
+    name: "Metabase",
+    category: "Data",
+    tagline: "Dashboards and questions on your database.",
+    description: "Metabase connects to your databases and lets anyone ask questions and build dashboards without writing SQL.",
+    features: ["Point-and-click questions", "Dashboards with filters", "Scheduled email reports", "Postgres, MySQL and more"],
+    version: "0.51",
+    glyph: "database",
+    color: "dragonfruit",
+    website: "https://www.metabase.com",
+    license: { name: "AGPL-3.0", commercialHosting: "yes", url: "https://github.com/metabase/metabase/blob/master/LICENSE.txt" },
+    minSize: "medium",
+    fromPrice: 1300,
+    currency: "USD",
+  },
+  {
+    id: "plausible",
+    name: "Plausible",
+    category: "Analytics",
+    tagline: "Lightweight, cookie-free web analytics.",
+    description: "Plausible Community Edition gives you a one-page dashboard of visitors, sources and goals. We are checking the trademark terms before offering it.",
+    features: ["One-page dashboard", "Goals and funnels", "Email and Slack reports", "No cookies"],
+    version: "2.1",
+    glyph: "chart",
+    color: "yellow",
+    website: "https://plausible.io",
+    license: { name: "AGPL-3.0", commercialHosting: "pending", url: "https://github.com/plausible/analytics/blob/master/LICENSE.md" },
+    minSize: "small",
+    fromPrice: 700,
+    currency: "USD",
+  },
+  {
     id: "n8n",
     name: "n8n",
     category: "Automation",
@@ -179,7 +222,7 @@ export const mockCatalog: CatalogApp[] = [
     website: "https://n8n.io",
     license: { name: "Sustainable Use", commercialHosting: "pending", url: "https://docs.n8n.io/sustainable-use-license/" },
     minSize: "medium",
-    fromPrice: 1200,
+    fromPrice: 1300,
     currency: "USD",
   },
 ];

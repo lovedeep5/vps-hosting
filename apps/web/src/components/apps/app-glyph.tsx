@@ -1,4 +1,4 @@
-import { Activity, Box, ChartNoAxesColumn, PenLine, Workflow, type LucideIcon } from "lucide-react";
+import { Activity, Box, ChartNoAxesColumn, Cloud, Database, GitBranch, KeyRound, Mail, PenLine, Workflow, type LucideIcon } from "lucide-react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import type { AppColor, AppGlyph as GlyphKey } from "@/types";
@@ -8,6 +8,11 @@ const ICON: Record<GlyphKey, LucideIcon> = {
   pulse: Activity,
   chart: ChartNoAxesColumn,
   flow: Workflow,
+  git: GitBranch,
+  lock: KeyRound,
+  cloud: Cloud,
+  mail: Mail,
+  database: Database,
   box: Box,
 };
 

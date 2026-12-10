@@ -17,9 +17,38 @@ export type Health = "healthy" | "down" | "unknown";
 
 export type SizeId = "small" | "medium" | "large";
 
+export interface Size {
+  id: SizeId;
+  name: string;
+  cpu: number;
+  memoryGb: number;
+  diskGb: number;
+  /** minor units per month */
+  price: number;
+  currency: string;
+}
+
 export interface Region {
   code: string; // e.g. "de-fsn"
   name: string; // e.g. "Germany"
+  /** data centre city, e.g. "Falkenstein" */
+  city?: string;
+}
+
+/** Everything the new-instance form needs. */
+export interface OrderOptions {
+  sizes: Size[];
+  regions: Region[];
+  /** base domain for the free subdomain, e.g. "yourbrand.com" */
+  baseDomain: string;
+  trialDays: number;
+}
+
+export interface CreateInstanceInput {
+  appId: string;
+  name: string;
+  size: SizeId;
+  region: string; // Region.code
 }
 
 export interface Instance {
@@ -40,6 +69,15 @@ export interface Instance {
   lastBackupAt?: string;
   /** price in minor units (cents) */
   monthlyPrice: number;
+  /** installed app version */
+  appVersion: string;
+  ipv4: string;
+  /** ISO time the instance was ordered */
+  createdAt: string;
+  /** ISO time the free trial ends; absent once paid */
+  trialEndsAt?: string;
+  /** long-running work in progress (setup, update, restore, backup); poll jobsApi.get */
+  activeJob?: { id: string; kind: JobKind };
 }
 
 export interface UsagePoint {
@@ -88,7 +126,7 @@ export interface Account {
 export type CommercialHosting = "yes" | "no" | "pending";
 
 /** Icon key for an app without a logo yet. Mapped to an icon in the UI; unknown keys fall back to the initial. */
-export type AppGlyph = "pen" | "pulse" | "chart" | "flow" | "box";
+export type AppGlyph = "pen" | "pulse" | "chart" | "flow" | "git" | "lock" | "cloud" | "mail" | "database" | "box";
 
 /** Brand swatch behind the glyph; one of the style-guide fruit colours. */
 export type AppColor = "paper" | "yellow" | "rind" | "blueberry" | "dragonfruit" | "watermelon";
@@ -125,4 +163,112 @@ export interface ActivityEvent {
   title: string;
   detail?: string;
   instanceId?: string;
+}
+
+// ---- long-running jobs ---------------------------------------------------
+
+export type JobKind = "provision" | "update" | "restore" | "backup";
+export type StepState = "pending" | "running" | "done" | "failed";
+
+export interface Job {
+  id: string;
+  kind: JobKind;
+  instanceId: string;
+  status: "running" | "done" | "failed";
+  /** ISO */
+  startedAt: string;
+  finishedAt?: string;
+  steps: { label: string; state: StepState }[];
+}
+
+// ---- instance detail -----------------------------------------------------
+
+export interface InstanceMetrics {
+  cpuPercent: number;
+  cpuCores: number;
+  memoryUsedGb: number;
+  memoryTotalGb: number;
+  diskUsedGb: number;
+  diskTotalGb: number;
+  /** requests per hour over the last 24 h, oldest first */
+  requests24h: number[];
+  /** median response time, ms */
+  responseMs: number;
+}
+
+export interface Backup {
+  id: string;
+  /** ISO */
+  at: string;
+  sizeMb: number;
+  kind: "automatic" | "manual" | "before-update" | "before-restore";
+  /** app version the backup was taken from */
+  appVersion: string;
+}
+
+export interface EnvVar {
+  key: string;
+  value: string;
+  /** shown masked; value is write-only in the real API */
+  secret: boolean;
+  /** set and owned by the platform (database URL, app URL); read-only for the user */
+  managed: boolean;
+  description?: string;
+}
+
+export interface Domain {
+  name: string;
+  kind: "default" | "custom";
+  status: "active" | "pending" | "failed";
+  /** the record the user must add for a custom domain */
+  dns?: { type: "A" | "CNAME"; host: string; value: string };
+  /** ISO */
+  addedAt: string;
+}
+
+export interface LogLine {
+  /** ISO */
+  at: string;
+  level: "info" | "warn" | "error";
+  message: string;
+}
+
+// ---- billing -------------------------------------------------------------
+
+export interface PaymentMethod {
+  brand: string; // "Visa"
+  last4: string;
+  expMonth: number;
+  expYear: number;
+}
+
+export interface BillingLine {
+  instanceId: string;
+  name: string;
+  appName: string;
+  size: SizeId;
+  /** minor units per month */
+  price: number;
+  /** ISO date of the next charge */
+  renewsAt: string;
+  trialEndsAt?: string;
+}
+
+export interface Invoice {
+  id: string;
+  number: string; // "INV-0042"
+  /** ISO date */
+  issuedAt: string;
+  /** minor units */
+  amount: number;
+  status: "paid" | "open" | "failed";
+  /** link to the PDF (hosted by the payment provider) */
+  pdfUrl?: string;
+}
+
+export interface BillingDetails {
+  currency: string;
+  paymentMethod: PaymentMethod | null;
+  lines: BillingLine[];
+  invoices: Invoice[];
 }

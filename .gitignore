@@ -9,3 +9,6 @@ next-env.d.ts
 !.env.example
 .DS_Store
 .claude/settings.local.json
+
+# temporary screenshot helpers
+apps/web/public/__*.html

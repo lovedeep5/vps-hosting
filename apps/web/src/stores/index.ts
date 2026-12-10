@@ -1,30 +1,141 @@
 // Zustand stores: the only data source for components.
-import { accountApi, activityApi, appsApi, billingApi, instancesApi, usageApi } from "@/api";
-import type { Account, ActivityEvent, BillingSummary, CatalogApp, Instance, UsageSummary } from "@/types";
-import { createResource } from "./resource";
+import {
+  accountApi,
+  activityApi,
+  appsApi,
+  backupsApi,
+  billingApi,
+  domainsApi,
+  envApi,
+  instancesApi,
+  jobsApi,
+  orderApi,
+  usageApi,
+} from "@/api";
+import type {
+  Account,
+  ActivityEvent,
+  Backup,
+  BillingDetails,
+  BillingSummary,
+  CatalogApp,
+  CreateInstanceInput,
+  Domain,
+  EnvVar,
+  Instance,
+  InstanceMetrics,
+  Job,
+  LogLine,
+  OrderOptions,
+  UsageSummary,
+} from "@/types";
+import { create } from "zustand";
+import { createKeyedResource, createResource } from "./resource";
 
-export { reloadAll, type LoadStatus } from "./resource";
+export { IDLE, reloadAll, type Entry, type LoadStatus } from "./resource";
+export { errText, toast, useToasts } from "./toast";
 
-export const useInstances = createResource<Instance[], {
-  restarting: Record<string, boolean>;
-  restart: (id: string) => Promise<void>;
-}>(instancesApi.list, (set, get) => ({
+// ---- account-wide ----------------------------------------------------------
+
+export const useInstances = createResource<
+  Instance[],
+  {
+    restarting: Record<string, boolean>;
+    restart: (id: string) => Promise<void>;
+    create: (input: CreateInstanceInput) => Promise<Instance>;
+    upsert: (i: Instance) => void;
+  }
+>(instancesApi.list, (set, get) => ({
   restarting: {},
+  upsert: (i) => {
+    const list = get().data ?? [];
+    set({ data: list.some((x) => x.id === i.id) ? list.map((x) => (x.id === i.id ? i : x)) : [...list, i] });
+    useInstance.getState().put(i.id, i);
+  },
   restart: async (id) => {
     set({ restarting: { ...get().restarting, [id]: true } });
     try {
-      const updated = await instancesApi.restart(id);
-      set({ data: (get().data ?? []).map((i) => (i.id === id ? updated : i)) });
+      get().upsert(await instancesApi.restart(id));
     } finally {
       const rest = { ...get().restarting };
       delete rest[id];
       set({ restarting: rest });
     }
   },
+  create: async (input) => {
+    const inst = await instancesApi.create(input);
+    get().upsert(inst);
+    if (inst.activeJob) watchJob(inst.activeJob.id);
+    useBilling.getState().load();
+    return inst;
+  },
 }));
 
 export const useUsage = createResource<UsageSummary>(usageApi.summary);
 export const useBilling = createResource<BillingSummary>(billingApi.summary);
+export const useBillingDetails = createResource<BillingDetails>(billingApi.details);
 export const useAccount = createResource<Account>(accountApi.me);
 export const useApps = createResource<CatalogApp[]>(appsApi.list);
 export const useActivity = createResource<ActivityEvent[]>(activityApi.list);
+export const useOrderOptions = createResource<OrderOptions>(orderApi.options);
+
+// ---- per instance (keyed by instance id) ----------------------------------------
+
+export const useInstance = createKeyedResource<Instance>(instancesApi.get);
+export const useMetrics = createKeyedResource<InstanceMetrics>(instancesApi.metrics);
+export const useLogs = createKeyedResource<LogLine[]>(instancesApi.logs);
+export const useBackups = createKeyedResource<Backup[]>(backupsApi.list);
+export const useEnv = createKeyedResource<EnvVar[]>(envApi.get);
+export const useDomains = createKeyedResource<Domain[]>(domainsApi.list);
+
+// ---- long-running jobs ---------------------------------------------------------------
+
+/** Jobs being watched, by id. Components read `byId[instance.activeJob.id]` for live steps. */
+export const useJobs = create<{ byId: Record<string, Job> }>()(() => ({ byId: {} }));
+const watching = new Set<string>();
+
+/** Poll a job about once a second until it ends, then refresh what it changed. Safe to call repeatedly. */
+export function watchJob(jobId: string) {
+  if (watching.has(jobId)) return;
+  watching.add(jobId);
+  const poll = async () => {
+    try {
+      const job = await jobsApi.get(jobId);
+      useJobs.setState((s) => ({ byId: { ...s.byId, [jobId]: job } }));
+      if (job.status === "running") return void setTimeout(poll, 900);
+      watching.delete(jobId);
+      const id = job.instanceId;
+      await Promise.all([useInstance.getState().load(id), useInstances.getState().load()]);
+      if (job.kind !== "provision") useBackups.getState().load(id);
+      useMetrics.getState().load(id);
+    } catch {
+      watching.delete(jobId); // stop quietly; the next page load starts watching again
+    }
+  };
+  poll();
+}
+
+/** Start a job-returning action, record the job on the instance and watch it. */
+export async function runJob(instanceId: string, start: () => Promise<Job>) {
+  const job = await start();
+  useJobs.setState((s) => ({ byId: { ...s.byId, [job.id]: job } }));
+  await useInstance.getState().load(instanceId);
+  useInstances.getState().load();
+  useBackups.getState().load(instanceId);
+  watchJob(job.id);
+  return job;
+}
+
+export const instanceActions = {
+  update: (id: string) => runJob(id, () => instancesApi.update(id)),
+  backup: (id: string) => runJob(id, () => backupsApi.create(id)),
+  restore: (id: string, backupId: string) => runJob(id, () => backupsApi.restore(id, backupId)),
+  saveEnv: async (id: string, vars: EnvVar[]) => useEnv.getState().put(id, await envApi.save(id, vars)),
+  addDomain: async (id: string, name: string) => useDomains.getState().put(id, await domainsApi.add(id, name)),
+  verifyDomain: async (id: string, name: string) => {
+    const list = await domainsApi.verify(id, name);
+    useDomains.getState().put(id, list);
+    return list.find((d) => d.name === name)?.status ?? "pending";
+  },
+  removeDomain: async (id: string, name: string) => useDomains.getState().put(id, await domainsApi.remove(id, name)),
+};

@@ -7,6 +7,7 @@ import { Suspense, useEffect, useState } from "react";
 import { EASE_OUT } from "@/components/motion";
 import { ThemeToggle } from "@/components/shell/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
+import { Toaster } from "@/components/ui/toaster";
 import { cn } from "@/lib/utils";
 import { titleFor } from "./nav";
 import { Sidebar } from "./sidebar";
@@ -81,6 +82,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
         </header>
         <main className="flex-1 px-8 pt-8 pb-24 max-[640px]:px-4 max-[640px]:pt-6">{children}</main>
       </div>
+      <Toaster />
     </div>
   );
 }
