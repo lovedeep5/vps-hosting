@@ -1,6 +1,6 @@
 // Fake data for Phase U. Only api/ may import this file.
 // Times are built relative to `now` (passed in at request time, never at module load or render).
-import type { Account, BillingSummary, Instance, UsagePoint, UsageSummary } from "@/types";
+import type { Account, BillingSummary, CatalogApp, Instance, UsagePoint, UsageSummary } from "@/types";
 
 const min = 60_000;
 const hour = 60 * min;
@@ -112,3 +112,74 @@ export function mockBilling(now: number, empty: boolean): BillingSummary {
 }
 
 export const mockAccount: Account = { id: "usr_1", name: "Lovedeep", email: "you@example.com" };
+
+export const mockCatalog: CatalogApp[] = [
+  {
+    id: "ghost",
+    name: "Ghost",
+    category: "Publishing",
+    tagline: "Blog, newsletter and paid members in one place.",
+    description:
+      "Ghost is a publishing platform for writers and small teams. Write posts, send them as newsletters and charge for memberships, all from one admin.",
+    features: ["Posts, pages and newsletters", "Paid memberships through your own Stripe", "Themes and custom domains", "Mail settings in Environment"],
+    version: "6.0",
+    glyph: "pen",
+    color: "paper",
+    website: "https://ghost.org",
+    license: { name: "MIT", commercialHosting: "yes", url: "https://github.com/TryGhost/Ghost/blob/main/LICENSE" },
+    minSize: "small",
+    fromPrice: 700,
+    currency: "USD",
+  },
+  {
+    id: "uptime-kuma",
+    name: "Uptime Kuma",
+    category: "Monitoring",
+    tagline: "Alerts you the moment a site goes down.",
+    description:
+      "Uptime Kuma checks your sites and services every minute and alerts you by email, Slack, Telegram and more. Comes with public status pages.",
+    features: ["HTTP, TCP, ping and DNS checks", "Status pages on your own domain", "90+ notification channels", "Response time history"],
+    version: "1.23.13",
+    glyph: "pulse",
+    color: "rind",
+    website: "https://uptime.kuma.pet",
+    license: { name: "MIT", commercialHosting: "yes", url: "https://github.com/louislam/uptime-kuma/blob/master/LICENSE" },
+    minSize: "small",
+    fromPrice: 700,
+    currency: "USD",
+  },
+  {
+    id: "umami",
+    name: "Umami",
+    category: "Analytics",
+    tagline: "Simple, privacy-friendly visitor stats.",
+    description:
+      "Umami counts visits, pages, referrers and devices without cookies, so you can skip the consent banner. One script tag per site.",
+    features: ["No cookies, GDPR friendly", "Unlimited sites", "Custom events and funnels", "Share a public dashboard"],
+    version: "2.13",
+    glyph: "chart",
+    color: "blueberry",
+    website: "https://umami.is",
+    license: { name: "MIT", commercialHosting: "yes", url: "https://github.com/umami-software/umami/blob/master/LICENSE" },
+    minSize: "small",
+    fromPrice: 700,
+    currency: "USD",
+  },
+  {
+    id: "n8n",
+    name: "n8n",
+    category: "Automation",
+    tagline: "Connect your tools and automate busywork.",
+    description:
+      "n8n links your apps and APIs into workflows you build visually.",
+    features: ["400+ integrations", "Visual workflow editor", "Code steps in JavaScript or Python", "Webhooks and schedules"],
+    version: "1.70",
+    glyph: "flow",
+    color: "dragonfruit",
+    website: "https://n8n.io",
+    license: { name: "Sustainable Use", commercialHosting: "pending", url: "https://docs.n8n.io/sustainable-use-license/" },
+    minSize: "medium",
+    fromPrice: 1200,
+    currency: "USD",
+  },
+];

@@ -1,6 +1,6 @@
 // Zustand stores: the only data source for components.
-import { accountApi, billingApi, instancesApi, usageApi } from "@/api";
-import type { Account, BillingSummary, Instance, UsageSummary } from "@/types";
+import { accountApi, appsApi, billingApi, instancesApi, usageApi } from "@/api";
+import type { Account, BillingSummary, CatalogApp, Instance, UsageSummary } from "@/types";
 import { createResource } from "./resource";
 
 export { reloadAll, type LoadStatus } from "./resource";
@@ -26,3 +26,4 @@ export const useInstances = createResource<Instance[], {
 export const useUsage = createResource<UsageSummary>(usageApi.summary);
 export const useBilling = createResource<BillingSummary>(billingApi.summary);
 export const useAccount = createResource<Account>(accountApi.me);
+export const useApps = createResource<CatalogApp[]>(appsApi.list);

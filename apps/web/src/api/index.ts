@@ -1,8 +1,8 @@
 // One function per endpoint. Each returns the same typed promise in mock and real mode.
 // Stores call these; components never do.
 import { http, mock, USE_MOCKS } from "./client";
-import { mockAccount, mockBilling, mockEmptyUsage, mockInstances, mockUsage } from "@/mocks/data";
-import type { Account, BillingSummary, Instance, UsageSummary } from "@/types";
+import { mockAccount, mockBilling, mockCatalog, mockEmptyUsage, mockInstances, mockUsage } from "@/mocks/data";
+import type { Account, BillingSummary, CatalogApp, Instance, UsageSummary } from "@/types";
 
 export const instancesApi = {
   list: (): Promise<Instance[]> =>
@@ -17,6 +17,12 @@ export const instancesApi = {
           return { ...found, health: "healthy" as const, downSince: undefined };
         })
       : http(`/instances/${id}/restart`, { method: "POST" }),
+};
+
+export const appsApi = {
+  /** Every app in the catalog, including ones not yet installable (check license.commercialHosting). */
+  list: (): Promise<CatalogApp[]> =>
+    USE_MOCKS ? mock(({ scenario }) => (scenario === "empty" ? [] : mockCatalog)) : http("/apps"),
 };
 
 export const usageApi = {

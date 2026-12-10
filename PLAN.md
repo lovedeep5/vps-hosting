@@ -50,7 +50,7 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 **Phase U: UI with mock data**
 - [x] U.0 Web app scaffold: Next.js + Tailwind + shadcn/ui themed to the style guide (tokens, dark/light, fonts, Motion), data layer skeleton (types, mocks, api, stores)
 - [x] U.1 App shell (top nav, theme toggle, account menu) + Dashboard home (globe hero, stats, usage chart, storage, instances table; loading, empty, error states)
-- [ ] U.2 App catalog + app detail
+- [x] U.2 App catalog + app detail
 - [ ] U.3 New instance: size/region picker + order summary
 - [ ] U.4 Instance detail: overview, backups, environment, domain, logs tabs; update flow
 - [ ] U.5 Billing
