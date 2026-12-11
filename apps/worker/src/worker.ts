@@ -1,0 +1,99 @@
+import { Queue, Worker, type Job } from "bullmq";
+import { Redis } from "ioredis";
+import { connect, DEAD_LETTER_QUEUE, JOB_QUEUE, jobRuns, WORKER_HEARTBEAT_KEY, env } from "@vps/db";
+import { handlers } from "./handlers.ts";
+import { relayOnce } from "./relay.ts";
+
+export type WorkerOptions = {
+  databaseUrl?: string;
+  redisUrl?: string;
+  /** BullMQ key prefix; tests use a unique one */
+  prefix?: string;
+  relayEveryMs?: number;
+  log?: (msg: string) => void;
+};
+
+/** Starts the job worker, the outbox relay and the heartbeat. Returns a stop function. */
+export async function startWorker(opts: WorkerOptions = {}) {
+  const log = opts.log ?? ((m: string) => console.log(`[worker] ${m}`));
+  const redisUrl = opts.redisUrl ?? env("REDIS_URL");
+  const prefix = opts.prefix ?? "bull";
+  const { sql, db } = connect(opts.databaseUrl, 5);
+  const redis = () => new Redis(redisUrl, { maxRetriesPerRequest: null });
+  const conn = redis();
+  const workerConn = redis();
+  const queue = new Queue(JOB_QUEUE, { connection: conn, prefix });
+  const dead = new Queue(DEAD_LETTER_QUEUE, { connection: conn, prefix });
+
+  const record = (job: Job, status: "completed" | "failed" | "dead", extra: { error?: string; result?: unknown }) =>
+    db
+      .insert(jobRuns)
+      .values({ jobId: String(job.id), queue: JOB_QUEUE, name: job.name, status, attempts: job.attemptsMade, payload: job.data, ...extra })
+      .onConflictDoUpdate({
+        target: jobRuns.jobId,
+        set: { status, attempts: job.attemptsMade, error: extra.error ?? null, result: extra.result ?? null, updatedAt: new Date() },
+      });
+
+  const worker = new Worker(
+    JOB_QUEUE,
+    async (job) => {
+      const handler = handlers[job.name];
+      if (!handler) throw new Error(`No handler for ${job.name}`);
+      return handler(job);
+    },
+    { connection: workerConn, prefix, concurrency: 5 },
+  );
+
+  worker.on("completed", (job, result) => {
+    record(job, "completed", { result }).catch((e) => log(`record failed: ${e}`));
+  });
+  worker.on("failed", async (job, err) => {
+    if (!job) return;
+    const final = job.attemptsMade >= (job.opts.attempts ?? 1);
+    try {
+      if (final) await dead.add(job.name, { jobId: job.id, data: job.data, error: err.message }, { jobId: `dead-${job.id}` });
+      await record(job, final ? "dead" : "failed", { error: err.message });
+    } catch (e) {
+      log(`record failed: ${e}`);
+    }
+    log(`${job.name} ${job.id} ${final ? "dead" : "failed, will retry"}: ${err.message}`);
+  });
+  worker.on("error", (e) => log(`error: ${e.message}`));
+
+  // relay loop: never overlaps itself
+  let stopped = false;
+  const relayEvery = opts.relayEveryMs ?? 1000;
+  const relayLoop = (async () => {
+    while (!stopped) {
+      try {
+        const n = await relayOnce(sql, queue);
+        if (n) log(`relayed ${n}`);
+        if (n) continue;
+      } catch (e) {
+        log(`relay error: ${e instanceof Error ? e.message : e}`);
+      }
+      await new Promise((r) => setTimeout(r, relayEvery));
+    }
+  })();
+
+  const beat = () => conn.set(WORKER_HEARTBEAT_KEY, new Date().toISOString(), "EX", 30).catch(() => {});
+  await beat();
+  const heartbeat = setInterval(beat, 10_000);
+  log("started");
+
+  return {
+    queue,
+    dead,
+    async stop() {
+      stopped = true;
+      clearInterval(heartbeat);
+      await relayLoop;
+      await worker.close();
+      await queue.close();
+      await dead.close();
+      await workerConn.quit();
+      await conn.quit();
+      await sql.end();
+    },
+  };
+}

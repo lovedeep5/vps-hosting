@@ -6,3 +6,4 @@
 .claude
 apps/web/public/__*
 *.tsbuildinfo
+**/test
