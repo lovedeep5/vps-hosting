@@ -50,6 +50,29 @@ export const clerkAuth = {
     return new Promise(() => {}); // the page is navigating away
   },
 
+  /**
+   * Runs on /sso-callback after Google. A first-time Google user comes back as a sign-in that
+   * "can be transferred" (Clerk: external_account_not_found), so it is turned into a sign-up here;
+   * an existing user who started from the sign-up screen goes the other way.
+   */
+  async finishGoogle(): Promise<void> {
+    const { signIn, signUp } = await clerkReady();
+    if (signIn.status === "complete") return finalize(signIn);
+    if (signIn.isTransferable) {
+      check(await signUp.create({ transfer: true }));
+      if (signUp.status === "complete") return finalize(signUp);
+      const missing = [...signUp.missingFields, ...signUp.unverifiedFields].join(", ");
+      throw new ApiError(missing ? `Google sign-up needs more details (${missing}). Use email instead.` : "Google sign-up did not finish. Try again.");
+    }
+    if (signUp.isTransferable) {
+      check(await signIn.create({ transfer: true }));
+      // status changes after the call; TypeScript still has it narrowed from the check above
+      if ((signIn.status as string) === "complete") return finalize(signIn);
+    }
+    if (signUp.status === "complete") return finalize(signUp);
+    throw new ApiError("Google sign-in did not finish. Try again.");
+  },
+
   async signUp(input: SignUpInput): Promise<AuthStep> {
     const { signUp } = await clerkReady();
     check(await signUp.password({ emailAddress: input.email, password: input.password, ...splitName(input.name) }));

@@ -205,6 +205,7 @@ export const instanceActions = {
 export const auth = {
   signIn: authApi.signIn,
   google: authApi.google,
+  finishGoogle: authApi.finishGoogle,
   signUp: authApi.signUp,
   verify: authApi.verify,
   resendCode: authApi.resendCode,

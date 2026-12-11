@@ -283,6 +283,8 @@ export const authApi = {
     A ? A.signIn(email, password) : USE_MOCKS ? mock(() => acct.signIn(email, password)) : http("/auth/sign-in", { method: "POST", body: JSON.stringify({ email, password }) }),
   /** Redirects to Google; resolves when the mock "returns". */
   google: (): Promise<AuthStep> => (A ? A.google() : USE_MOCKS ? mock(() => ({ next: "done" as const })) : http("/auth/google", { method: "POST" })),
+  /** Back from Google on /sso-callback: finishes sign-in, or sign-up for a first-time Google user. */
+  finishGoogle: (): Promise<void> => (A ? A.finishGoogle() : mock(() => undefined)),
   signUp: (input: SignUpInput): Promise<AuthStep> =>
     A ? A.signUp(input) : USE_MOCKS ? mock(() => acct.signUp(input)) : http("/auth/sign-up", { method: "POST", body: JSON.stringify(input) }),
   /** Checks the 6-digit code emailed for sign-up or two-factor sign-in. */
