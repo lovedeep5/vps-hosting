@@ -46,8 +46,14 @@ export const clerkAuth = {
   /** Leaves for Google; the browser comes back through /sso-callback. */
   async google(): Promise<AuthStep> {
     const { signIn } = await clerkReady();
+    await signIn.reset(); // drop a half-finished attempt left from an earlier try
     check(await signIn.sso({ strategy: "oauth_google", redirectUrl: "/dashboard", redirectCallbackUrl: "/sso-callback" }));
-    return new Promise(() => {}); // the page is navigating away
+    // Clerk normally navigates by itself; if it hasn't, follow Google's URL ourselves.
+    const url = signIn.firstFactorVerification.externalVerificationRedirectURL;
+    if (url) window.location.assign(url.toString());
+    // Still here after 10 s: say so instead of waiting forever.
+    await new Promise((r) => setTimeout(r, 10_000));
+    throw new ApiError("Google did not open. Reload the page and try again.");
   },
 
   /**
