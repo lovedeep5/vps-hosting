@@ -67,9 +67,10 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [x] 0.3 Shared types package (move web types so API and web use the same ones): `packages/types` (`@vps/types`), 55 types split by area plus `HealthStatus`; web imports it (old `src/types` removed), API `/health` uses it
 
 **Phase 1: Accounts and shell**
-- 1.1 Signup page
-- 1.2 Login page and forgot password
-- 1.3 Clerk webhook (sync users into DB)
+- [x] 1.1 Signup page: our own screen on Clerk custom flows (email + password, emailed code, Google), invitation links
+- [x] 1.2 Login page and forgot password: Clerk custom flows; new-device and two-step codes; route protection in `proxy.ts` (signed out -> /login, no team -> /onboarding, /admin needs Clerk `public_metadata.staff`)
+- 1.3 Clerk webhook (sync users into DB): built and tested (`POST /webhooks/clerk` -> `users`, `organizations`, `memberships`, deduped by svix-id, ordered by Clerk's updated_at). Live once the Clerk webhook endpoint and its signing secret are set up
+- [x] 1.3b Teams (multi-tenant, Clerk Organizations): name your team after sign-up, team switcher, Team page (invite by email, admin/member roles, remove, cancel invitations, leave). Instances and billing will belong to the team; members cannot see Billing or buy
 - 1.4 App shell (sidebar, header, empty states)
 - 1.5 Dashboard home
 - 1.6 Account and profile settings
@@ -153,7 +154,7 @@ Direction to discuss:
 3. ~~Trial: card required upfront?~~ Yes, decided in U.10. Spending cap on trial servers to limit abuse (recommended)
 4. Can users choose the server region, or a single default for now?
 5. Second launch app
-6. Single login per account, or team members per instance?
+6. ~~Single login per account, or team members per instance?~~ Teams, decided in Phase 1: Clerk Organizations; admins and members
 7. Solo or team (affects step scoping)
 8. Margin check: 33% markup is about 25% gross margin before Stripe fees, backup storage, bandwidth, and support. Revisit pricing once costs are known. Admin markup control exists for this
 9. Provider API research per provider before its phase (InterServer in particular is unverified)

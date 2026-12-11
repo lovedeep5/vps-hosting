@@ -10,6 +10,7 @@
     "test": "node --test \"test/*.test.ts\""
   },
   "dependencies": {
+    "@clerk/backend": "^3.38.0",
     "@vps/db": "workspace:*",
     "@vps/types": "workspace:*",
     "fastify": "^5.12.8",

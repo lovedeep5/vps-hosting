@@ -2,7 +2,7 @@
 
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, PasswordField } from "@/components/ui/field";
@@ -11,6 +11,7 @@ import { auth, errText, toast } from "@/stores";
 import { AuthTitle } from "./auth-shell";
 import { GoogleButton } from "./google-button";
 import { VerifyCode } from "./verify-code";
+import { AcceptInvite, inviteFrom } from "./accept-invite";
 
 /** 0-3: length, mix of letters and numbers, length 14+ or a symbol. */
 function strength(p: string) {
@@ -21,6 +22,12 @@ function strength(p: string) {
   return s;
 }
 const LABEL = ["At least 10 characters", "Okay", "Good", "Strong"];
+
+/** Invitation links land here too (`__clerk_ticket`). */
+export function SignUpOrInvite() {
+  const invite = inviteFrom(useSearchParams());
+  return invite ? <AcceptInvite invite={invite} /> : <SignUp />;
+}
 
 export function SignUp() {
   const router = useRouter();
@@ -85,6 +92,8 @@ export function SignUp() {
             {busy ? "Creating account" : "Create account"} {!busy && <ArrowRight strokeWidth={1.6} />}
           </Button>
           <p className="text-xs text-dim">By creating an account you agree to the terms and the privacy policy.</p>
+          {/* Clerk bot protection renders here when needed */}
+          <div id="clerk-captcha" />
         </form>
       </div>
       <p className="mt-8 text-sm text-dim">

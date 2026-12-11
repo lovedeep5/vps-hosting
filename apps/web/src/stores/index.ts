@@ -14,6 +14,7 @@ import {
   jobsApi,
   notificationsApi,
   orderApi,
+  teamApi,
   usageApi,
 } from "@/api";
 import type {
@@ -48,6 +49,10 @@ import type {
   LogLine,
   OrderOptions,
   UsageSummary,
+  InviteTicket,
+  Team,
+  TeamRole,
+  TeamSummary,
 } from "@vps/types";
 import { create } from "zustand";
 import { createKeyedResource, createResource, reloadAll as reloadAllStores } from "./resource";
@@ -205,8 +210,49 @@ export const auth = {
   resendCode: authApi.resendCode,
   forgotPassword: authApi.forgotPassword,
   resetPassword: authApi.resetPassword,
+  acceptInvite: (invite: InviteTicket, input?: { name: string; password: string }) => authApi.acceptInvite(invite, input),
   signOut: async () => {
     await authApi.signOut();
+    reloadAllReset();
+  },
+};
+
+// ---- teams -------------------------------------------------------------------------------
+// Everything else belongs to the active team, so creating, switching or leaving reloads every store.
+
+export const useTeams = createResource<TeamSummary[]>(teamApi.list);
+
+export const useTeam = createResource<
+  Team,
+  {
+    rename: (name: string) => Promise<void>;
+    invite: (email: string, role: TeamRole) => Promise<void>;
+    revokeInvite: (id: string) => Promise<void>;
+    setRole: (userId: string, role: TeamRole) => Promise<void>;
+    remove: (userId: string) => Promise<void>;
+  }
+>(teamApi.current, (set) => ({
+  rename: async (name) => {
+    set({ data: await teamApi.rename(name) });
+    useTeams.getState().load();
+  },
+  invite: async (email, role) => set({ data: await teamApi.invite(email, role) }),
+  revokeInvite: async (id) => set({ data: await teamApi.revokeInvite(id) }),
+  setRole: async (userId, role) => set({ data: await teamApi.setRole(userId, role) }),
+  remove: async (userId) => set({ data: await teamApi.remove(userId) }),
+}));
+
+export const teams = {
+  create: async (name: string) => {
+    await teamApi.create(name);
+    reloadAllReset();
+  },
+  switchTo: async (id: string) => {
+    await teamApi.switchTo(id);
+    reloadAllReset();
+  },
+  leave: async () => {
+    await teamApi.leave();
     reloadAllReset();
   },
 };

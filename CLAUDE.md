@@ -17,7 +17,7 @@ Self-serve marketplace: user picks an app + server size, pays, we provision a de
 
 ## Hard rules (UI)
 - **Maps must show India's official boundary** (all of J&K incl. PoK and Gilgit-Baltistan, Ladakh incl. Aksai Chin, Arunachal Pradesh). Never use a default world map. See `.claude/rules/globe.md`.
-- **Everything works offline**: no CDN or Google Fonts at runtime; third-party assets live in `vendor/`.
+- **Everything works offline**: no CDN or Google Fonts at runtime; third-party assets live in `vendor/`. One approved exception: sign-in (Clerk loads from its own servers).
 - No "AI slop": no rounded cards, soft gradients, emoji, generic hero copy or template look. Style follows motion.dev (rules in `.claude/rules/`).
 - Every screen supports dark and light themes.
 
@@ -26,11 +26,12 @@ Self-serve marketplace: user picks an app + server size, pays, we provision a de
   - `src/mocks` (only api/ imports it), `src/api` (mock vs real in `client.ts`), `src/stores` (Zustand, `createResource`), `src/components/{ui,shell,console,admin,auth,dashboard,apps,globe,motion,dev}`.
   - The customer console lives at `/dashboard` (`app/dashboard`, shell and pages in `components/console`). `/` and `/apps` (top-nav layout in `app/(console)`) are kept as marketing-site drafts; build new screens in the console. The staff admin area lives at `/admin` (`app/admin`, pages in `components/admin`, same shell with `area="admin"`). Auth screens live in `app/(auth)` (`/login`, `/signup`, `/forgot-password`).
   - Mock data: `mocks/db.ts` (in-memory DB with time-based jobs, reset on reload), `mocks/account.ts` (auth + settings), `mocks/data.ts` (catalog, usage, activity), `mocks/admin.ts` (platform users, instances, jobs, app switches, providers, pricing, audit log; the customer catalog and order form read it). Price math lives in `lib/pricing.ts`.
+  - Auth and teams run on Clerk when `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` is set (keys in `apps/web/.env.local`, from `clerk env pull`), else on mocks; `NEXT_PUBLIC_AUTH=mock` forces mocks. Clerk is reached only through `api/` (`api/clerk.tsx` bridges the hooks; `auth-clerk.ts`, `team-clerk.ts`), so components still read stores only. Our own screens drive Clerk's custom flows (SDK v7 "future" API); don't add Clerk's prebuilt pages. `src/proxy.ts` protects routes. Clerk CLI: `pnpm dlx clerk@latest` (linked app "VPS Hosting", dev instance).
   - Dev mock panel (bottom left) switches normal / empty / error / slow; every screen must handle all four. Its Billing row switches paid / past due / paused.
 - Backend (Node 24 runs the TypeScript directly, no build step; `import ... from "./x.ts"` with the extension):
   - `packages/types` (`@vps/types`): the API contract (what the API sends and receives), types only, split by area (instances, overview, catalog, billing, account, admin, health). Web and API both import it; DB rows stay in `@vps/db` and the API maps between them. Imports inside it use the `.ts` extension.
   - `packages/db` (`@vps/db`): Drizzle schema, migrations in `drizzle/` (`pnpm --filter @vps/db generate` after a schema change), `connect()`, `runMigrations()`, `enqueue(tx, topic, payload)` for the outbox, queue names. Other packages import drizzle helpers from here, never `drizzle-orm` directly (two copies break types).
-  - `apps/api` (`@vps/api`): Fastify; applies migrations on start; `/health`.
+  - `apps/api` (`@vps/api`): Fastify; applies migrations on start; `/health`; `POST /webhooks/clerk` (Svix-verified, `CLERK_WEBHOOK_SIGNING_SECRET`) mirrors users, teams and memberships.
   - `apps/worker` (`@vps/worker`): outbox relay, BullMQ job handlers (`src/handlers.ts`, must be idempotent), retries, dead-letter queue, heartbeat.
   - Local: `docker compose up -d` (Postgres :55432, Redis :56379), copy `.env.example` to `.env.local`, then `pnpm test` / `pnpm --filter @vps/api dev`. New env vars used by tests must be listed in `turbo.json` `passThroughEnv`.
 - Deploy: Dokploy project `vps-hosting` (apps `web`, `api`, `worker`, plus `postgres` and `redis`, internal only). Each app redeploys on push to `main` when its paths change. Web: https://preview.n8nautomation.cloud (basic auth), API: https://preview-api.n8nautomation.cloud. Secrets and Dokploy/Cloudflare keys live in root `.env` (gitignored). The Dokploy server also hosts the owner's other sites: never touch anything outside `vps-hosting`.

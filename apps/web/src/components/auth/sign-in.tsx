@@ -2,7 +2,7 @@
 
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, PasswordField } from "@/components/ui/field";
@@ -10,6 +10,13 @@ import { auth, errText } from "@/stores";
 import { AuthTitle } from "./auth-shell";
 import { GoogleButton } from "./google-button";
 import { VerifyCode } from "./verify-code";
+import { AcceptInvite, inviteFrom } from "./accept-invite";
+
+/** Invitation links land here too (`__clerk_ticket`). */
+export function SignInOrInvite() {
+  const invite = inviteFrom(useSearchParams());
+  return invite ? <AcceptInvite invite={invite} /> : <SignIn />;
+}
 
 export function SignIn() {
   const router = useRouter();

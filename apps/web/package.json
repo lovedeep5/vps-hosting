@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
+    "@clerk/nextjs": "^7.13.0",
+    "@clerk/ui": "^1.47.3",
     "@vps/types": "workspace:*",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",

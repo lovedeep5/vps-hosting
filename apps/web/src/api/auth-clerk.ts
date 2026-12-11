@@ -1,0 +1,183 @@
+// Real sign-in, sign-up, password reset and invitations on Clerk custom flows (SDK v7 "future" API).
+// Mirrors the mock rules in mocks/account.ts so the screens behave the same in both modes.
+import type { Account, AccountSettings, AuthStep, InviteTicket, Session, SignUpInput } from "@vps/types";
+import { check, clerkReady } from "./clerk";
+import { ApiError } from "./client";
+
+/** Which flow the 6-digit code screen belongs to. */
+let pending: { flow: "sign-up" } | { flow: "sign-in"; factor: "email" | "totp" } | null = null;
+
+type Finalizable = { finalize: (p?: { navigate?: (a: { decorateUrl: (u: string) => string }) => void }) => Promise<{ error: unknown }> };
+/** Activates the new session. Navigation stays with the screen; Safari ITP may need a full-page hop. */
+async function finalize(flow: Finalizable) {
+  check(
+    await flow.finalize({
+      navigate: ({ decorateUrl }) => {
+        const url = decorateUrl("/dashboard");
+        if (url.startsWith("http")) window.location.href = url;
+      },
+    }),
+  );
+  pending = null;
+}
+
+const splitName = (name: string) => {
+  const [first, ...rest] = name.trim().split(/\s+/);
+  return { firstName: first || undefined, lastName: rest.join(" ") || undefined };
+};
+
+export const clerkAuth = {
+  async signIn(email: string, password: string): Promise<AuthStep> {
+    const { signIn } = await clerkReady();
+    check(await signIn.password({ identifier: email, password }));
+    if (signIn.status === "complete") {
+      await finalize(signIn);
+      return { next: "done" };
+    }
+    if (signIn.status === "needs_second_factor" || signIn.status === "needs_client_trust") {
+      const totp = signIn.status === "needs_second_factor" && signIn.supportedSecondFactors.some((f) => f.strategy === "totp");
+      if (!totp) check(await signIn.mfa.sendEmailCode());
+      pending = { flow: "sign-in", factor: totp ? "totp" : "email" };
+      return { next: "verify", email };
+    }
+    throw new ApiError("Sign-in needs a step this app does not support yet.");
+  },
+
+  /** Leaves for Google; the browser comes back through /sso-callback. */
+  async google(): Promise<AuthStep> {
+    const { signIn } = await clerkReady();
+    check(await signIn.sso({ strategy: "oauth_google", redirectUrl: "/dashboard", redirectCallbackUrl: "/sso-callback" }));
+    return new Promise(() => {}); // the page is navigating away
+  },
+
+  async signUp(input: SignUpInput): Promise<AuthStep> {
+    const { signUp } = await clerkReady();
+    check(await signUp.password({ emailAddress: input.email, password: input.password, ...splitName(input.name) }));
+    if (signUp.status === "complete") {
+      await finalize(signUp);
+      return { next: "done" };
+    }
+    check(await signUp.verifications.sendEmailCode());
+    pending = { flow: "sign-up" };
+    return { next: "verify", email: input.email };
+  },
+
+  async verify(_email: string, code: string): Promise<void> {
+    const { signIn, signUp } = await clerkReady();
+    if (pending?.flow === "sign-up") {
+      check(await signUp.verifications.verifyEmailCode({ code }));
+      if (signUp.status !== "complete") throw new ApiError("That code did not work. Check it and try again.");
+      return finalize(signUp);
+    }
+    if (pending?.flow === "sign-in") {
+      check(pending.factor === "totp" ? await signIn.mfa.verifyTOTP({ code }) : await signIn.mfa.verifyEmailCode({ code }));
+      if (signIn.status !== "complete") throw new ApiError("That code did not work. Check it and try again.");
+      return finalize(signIn);
+    }
+    throw new ApiError("This code has expired. Start again.");
+  },
+
+  async resendCode(): Promise<void> {
+    const { signIn, signUp } = await clerkReady();
+    if (pending?.flow === "sign-up") check(await signUp.verifications.sendEmailCode());
+    else if (pending?.flow === "sign-in" && pending.factor === "email") check(await signIn.mfa.sendEmailCode());
+  },
+
+  /** Always resolves, so the screen never reveals whether the email has an account. */
+  async forgotPassword(email: string): Promise<void> {
+    const { signIn } = await clerkReady();
+    const created = await signIn.create({ identifier: email });
+    if (!created.error) await signIn.resetPasswordEmailCode.sendCode();
+  },
+
+  async resetPassword(_email: string, code: string, password: string): Promise<void> {
+    const { signIn } = await clerkReady();
+    check(await signIn.resetPasswordEmailCode.verifyCode({ code }));
+    check(await signIn.resetPasswordEmailCode.submitPassword({ password }));
+    if (signIn.status !== "complete") throw new ApiError("Password changed. Sign in to continue.");
+    await finalize(signIn);
+  },
+
+  /** Invitation link: new people set a name and password, existing users are signed straight in. */
+  async acceptInvite(invite: InviteTicket, input?: { name: string; password: string }): Promise<void> {
+    const { signIn, signUp } = await clerkReady();
+    if (invite.status === "sign_in") {
+      check(await signIn.ticket({ ticket: invite.ticket }));
+      if (signIn.status !== "complete") throw new ApiError("Sign in to accept the invitation.");
+      return finalize(signIn);
+    }
+    if (!input) throw new ApiError("Enter your name and a password.");
+    check(await signUp.create({ strategy: "ticket", ticket: invite.ticket, password: input.password, ...splitName(input.name) }));
+    if (signUp.status !== "complete") throw new ApiError("The invitation could not be accepted. Ask for a new one.");
+    await finalize(signUp);
+  },
+
+  async signOut(): Promise<void> {
+    const { clerk } = await clerkReady();
+    pending = null;
+    await clerk.signOut();
+  },
+};
+
+// ---- the signed-in user ----------------------------------------------------------------------
+
+async function user() {
+  const { clerk } = await clerkReady();
+  if (!clerk.user) throw new ApiError("You are signed out.", 401);
+  return clerk.user;
+}
+
+export const clerkAccount = {
+  async me(): Promise<Account> {
+    const u = await user();
+    const email = u.primaryEmailAddress?.emailAddress ?? "";
+    return { id: u.id, name: u.fullName || email.split("@")[0], email, role: u.publicMetadata?.staff === true ? "admin" : "user" };
+  },
+
+  /** Name and email come from Clerk; time zone and email preferences are not stored yet (mock values kept). */
+  async settings(base: AccountSettings): Promise<AccountSettings> {
+    const u = await user();
+    return { ...base, name: u.fullName || base.name, email: u.primaryEmailAddress?.emailAddress ?? base.email, twoFactor: u.twoFactorEnabled };
+  },
+
+  async rename(name: string): Promise<void> {
+    const u = await user();
+    const [firstName, ...rest] = name.trim().split(/\s+/);
+    await u.update({ firstName, lastName: rest.join(" ") });
+  },
+
+  async changePassword(current: string, next: string): Promise<void> {
+    const u = await user();
+    try {
+      await u.updatePassword({ currentPassword: current, newPassword: next, signOutOfOtherSessions: false });
+    } catch (e) {
+      const err = e as { errors?: { longMessage?: string; message?: string }[] };
+      throw new ApiError(err.errors?.[0]?.longMessage ?? err.errors?.[0]?.message ?? "Could not change the password.");
+    }
+  },
+
+  async sessions(): Promise<Session[]> {
+    const { clerk } = await clerkReady();
+    const list = await (await user()).getSessions();
+    return list.map((s) => ({
+      id: s.id,
+      device: [s.latestActivity?.deviceType, s.latestActivity?.browserName].filter(Boolean).join(", ") || "Unknown device",
+      location: [s.latestActivity?.city, s.latestActivity?.country].filter(Boolean).join(", ") || "Unknown location",
+      lastActiveAt: s.lastActiveAt.toISOString(),
+      current: s.id === clerk.session?.id,
+    }));
+  },
+
+  async revokeSession(id: string): Promise<Session[]> {
+    const list = await (await user()).getSessions();
+    await list.find((s) => s.id === id)?.revoke();
+    return clerkAccount.sessions();
+  },
+
+  async revokeOthers(): Promise<Session[]> {
+    const { clerk } = await clerkReady();
+    const list = await (await user()).getSessions();
+    await Promise.all(list.filter((s) => s.id !== clerk.session?.id).map((s) => s.revoke()));
+    return clerkAccount.sessions();
+  },
+};

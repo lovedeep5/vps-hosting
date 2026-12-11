@@ -2,6 +2,11 @@
 // NEXT_PUBLIC_API_URL, then make sure each endpoint in api/*.ts has its real `http()` call.
 
 export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS !== "false";
+/**
+ * Sign-in and teams run on Clerk whenever a publishable key is set (NEXT_PUBLIC_AUTH=mock forces the mock),
+ * even while the rest of the data is still mocked. Without a key (CI, a fresh clone) everything is mock.
+ */
+export const USE_CLERK = process.env.NEXT_PUBLIC_AUTH !== "mock" && !!process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 
 export class ApiError extends Error {

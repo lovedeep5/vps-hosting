@@ -1,5 +1,9 @@
+import { ClerkProvider } from "@clerk/nextjs";
+import { shadcn } from "@clerk/ui/themes";
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import { ClerkBridge } from "@/api/clerk";
+import { USE_CLERK } from "@/api/client";
 import { themeInitScript } from "@/lib/theme";
 import { Providers } from "./providers";
 import "./globals.css";
@@ -30,7 +34,15 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body>
-        <Providers>{children}</Providers>
+        {USE_CLERK ? (
+          // Our own /login and /signup screens drive Clerk through api/ (ClerkBridge); the theme covers Clerk's own widgets.
+          <ClerkProvider signInUrl="/login" signUpUrl="/signup" appearance={{ theme: shadcn }}>
+            <ClerkBridge />
+            <Providers>{children}</Providers>
+          </ClerkProvider>
+        ) : (
+          <Providers>{children}</Providers>
+        )}
       </body>
     </html>
   );

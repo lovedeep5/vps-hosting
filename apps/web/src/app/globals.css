@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "@clerk/ui/themes/shadcn.css";
 
 /* Theme is html[data-theme=dark|light], set before paint by the inline script in layout.tsx. */
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));

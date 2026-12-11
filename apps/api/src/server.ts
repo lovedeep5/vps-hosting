@@ -2,12 +2,13 @@ import Fastify from "fastify";
 import { Redis } from "ioredis";
 import { connect, env, WORKER_HEARTBEAT_KEY } from "@vps/db";
 import type { HealthStatus } from "@vps/types";
+import { clerkWebhook } from "./clerk-webhook.ts";
 
 const withTimeout = <T>(p: Promise<T>, ms: number) =>
   Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), ms))]);
 
-export function buildServer(opts: { databaseUrl?: string; redisUrl?: string; logger?: boolean } = {}) {
-  const { sql } = connect(opts.databaseUrl, 5);
+export function buildServer(opts: { databaseUrl?: string; redisUrl?: string; logger?: boolean; clerkWebhookSecret?: string } = {}) {
+  const { sql, db } = connect(opts.databaseUrl, 5);
   const redis = new Redis(opts.redisUrl ?? env("REDIS_URL"), { maxRetriesPerRequest: 1, lazyConnect: true });
   redis.on("error", () => {}); // reported through /health instead
   const app = Fastify({ logger: opts.logger ?? true });
@@ -35,6 +36,8 @@ export function buildServer(opts: { databaseUrl?: string; redisUrl?: string; log
     const body: HealthStatus = { status: ok ? "ok" : "down", db, queue, worker };
     return reply.code(ok ? 200 : 503).send(body);
   });
+
+  clerkWebhook(app, db, opts.clerkWebhookSecret ?? process.env.CLERK_WEBHOOK_SIGNING_SECRET);
 
   app.addHook("onClose", async () => {
     redis.disconnect();

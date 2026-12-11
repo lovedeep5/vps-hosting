@@ -1,8 +1,11 @@
 // One function per endpoint. Each returns the same typed promise in mock and real mode.
 // Stores call these; components never do. Going live = fill in the http() side only.
-import { getMockBilling, http, mock, setMockBilling, USE_MOCKS } from "./client";
+import { getMockBilling, http, mock, setMockBilling, USE_MOCKS, USE_CLERK } from "./client";
 import { mockAccount, mockActivity, mockEmptyUsage, mockUsage } from "@/mocks/data";
 import * as acct from "@/mocks/account";
+import * as team from "@/mocks/team";
+import { clerkAccount, clerkAuth } from "./auth-clerk";
+import { clerkTeam } from "./team-clerk";
 import * as admin from "@/mocks/admin";
 import * as db from "@/mocks/db";
 import type {
@@ -20,6 +23,10 @@ import type {
   Account,
   AccountSettings,
   AuthStep,
+  InviteTicket,
+  Team,
+  TeamRole,
+  TeamSummary,
   Session,
   SignUpInput,
   ActivityEvent,
@@ -266,49 +273,74 @@ export const activityApi = {
 
 export const accountApi = {
   me: (): Promise<Account> =>
-    USE_MOCKS ? mock(() => ({ ...mockAccount, name: acct.getSettings().name, email: acct.getSettings().email })) : http("/me"),
+    USE_CLERK ? clerkAccount.me() : USE_MOCKS ? mock(() => ({ ...mockAccount, name: acct.getSettings().name, email: acct.getSettings().email })) : http("/me"),
 };
 
-// Auth maps onto Clerk custom flows when live (signIn.create, signUp.create, prepare/attemptVerification,
-// reset_password_email_code). Only this block changes then.
+// Auth runs on Clerk custom flows when USE_CLERK (see auth-clerk.ts), otherwise on the mock rules.
+const A = USE_CLERK ? clerkAuth : null;
 export const authApi = {
   signIn: (email: string, password: string): Promise<AuthStep> =>
-    USE_MOCKS ? mock(() => acct.signIn(email, password)) : http("/auth/sign-in", { method: "POST", body: JSON.stringify({ email, password }) }),
+    A ? A.signIn(email, password) : USE_MOCKS ? mock(() => acct.signIn(email, password)) : http("/auth/sign-in", { method: "POST", body: JSON.stringify({ email, password }) }),
   /** Redirects to Google; resolves when the mock "returns". */
-  google: (): Promise<AuthStep> => (USE_MOCKS ? mock(() => ({ next: "done" as const })) : http("/auth/google", { method: "POST" })),
+  google: (): Promise<AuthStep> => (A ? A.google() : USE_MOCKS ? mock(() => ({ next: "done" as const })) : http("/auth/google", { method: "POST" })),
   signUp: (input: SignUpInput): Promise<AuthStep> =>
-    USE_MOCKS ? mock(() => acct.signUp(input)) : http("/auth/sign-up", { method: "POST", body: JSON.stringify(input) }),
+    A ? A.signUp(input) : USE_MOCKS ? mock(() => acct.signUp(input)) : http("/auth/sign-up", { method: "POST", body: JSON.stringify(input) }),
   /** Checks the 6-digit code emailed for sign-up or two-factor sign-in. */
   verify: (email: string, code: string): Promise<void> =>
-    USE_MOCKS ? mock(() => acct.checkCode(code)) : http("/auth/verify", { method: "POST", body: JSON.stringify({ email, code }) }),
+    A ? A.verify(email, code) : USE_MOCKS ? mock(() => acct.checkCode(code)) : http("/auth/verify", { method: "POST", body: JSON.stringify({ email, code }) }),
   resendCode: (email: string): Promise<void> =>
-    USE_MOCKS ? mock(() => undefined) : http("/auth/resend", { method: "POST", body: JSON.stringify({ email }) }),
+    A ? A.resendCode() : USE_MOCKS ? mock(() => undefined) : http("/auth/resend", { method: "POST", body: JSON.stringify({ email }) }),
   /** Emails a reset code. Always resolves, so it does not reveal whether the email has an account. */
   forgotPassword: (email: string): Promise<void> =>
-    USE_MOCKS ? mock(() => undefined) : http("/auth/forgot", { method: "POST", body: JSON.stringify({ email }) }),
+    A ? A.forgotPassword(email) : USE_MOCKS ? mock(() => undefined) : http("/auth/forgot", { method: "POST", body: JSON.stringify({ email }) }),
   resetPassword: (email: string, code: string, password: string): Promise<void> =>
-    USE_MOCKS ? mock(() => acct.resetPassword(code, password)) : http("/auth/reset", { method: "POST", body: JSON.stringify({ email, code, password }) }),
-  signOut: (): Promise<void> => (USE_MOCKS ? mock(() => undefined) : http("/auth/sign-out", { method: "POST" })),
+    A ? A.resetPassword(email, code, password) : USE_MOCKS ? mock(() => acct.resetPassword(code, password)) : http("/auth/reset", { method: "POST", body: JSON.stringify({ email, code, password }) }),
+  /** Invitation email link (`__clerk_ticket`). New people pass a name and password. */
+  acceptInvite: (invite: InviteTicket, input?: { name: string; password: string }): Promise<void> =>
+    A ? A.acceptInvite(invite, input) : mock(() => undefined),
+  signOut: (): Promise<void> => (A ? A.signOut() : USE_MOCKS ? mock(() => undefined) : http("/auth/sign-out", { method: "POST" })),
+};
+
+// Teams: Clerk Organizations when USE_CLERK (see team-clerk.ts), otherwise mocks/team.ts.
+const T = USE_CLERK ? clerkTeam : null;
+export const teamApi = {
+  list: (): Promise<TeamSummary[]> => (T ? T.list() : mock(({ now }) => team.list(now))),
+  current: (): Promise<Team> => (T ? T.current() : mock(({ now }) => team.current(now))),
+  create: (name: string): Promise<void> => (T ? T.create(name) : mock(({ now }) => team.create(now, name))),
+  switchTo: (id: string): Promise<void> => (T ? T.switchTo(id) : mock(({ now }) => team.switchTo(now, id))),
+  rename: (name: string): Promise<Team> => (T ? T.rename(name) : mock(({ now }) => team.rename(now, name))),
+  invite: (email: string, role: TeamRole): Promise<Team> => (T ? T.invite(email, role) : mock(({ now }) => team.invite(now, email, role))),
+  revokeInvite: (id: string): Promise<Team> => (T ? T.revokeInvite(id) : mock(({ now }) => team.revokeInvite(now, id))),
+  setRole: (userId: string, role: TeamRole): Promise<Team> => (T ? T.setRole(userId, role) : mock(({ now }) => team.setRole(now, userId, role))),
+  remove: (userId: string): Promise<Team> => (T ? T.remove(userId) : mock(({ now }) => team.remove(now, userId))),
+  leave: (): Promise<void> => (T ? T.leave() : mock(({ now }) => team.leave(now))),
 };
 
 export const settingsApi = {
-  get: (): Promise<AccountSettings> => (USE_MOCKS ? mock(() => acct.getSettings()) : http("/me/settings")),
+  get: (): Promise<AccountSettings> =>
+    USE_CLERK ? mock(() => acct.getSettings()).then(clerkAccount.settings) : USE_MOCKS ? mock(() => acct.getSettings()) : http("/me/settings"),
   updateProfile: (patch: Partial<Pick<AccountSettings, "name" | "email" | "timezone">>): Promise<AccountSettings> =>
-    USE_MOCKS ? mock(() => acct.updateProfile(patch)) : http("/me/settings", { method: "PATCH", body: JSON.stringify(patch) }),
+    USE_CLERK
+      ? (async () => {
+          if (patch.email) throw new Error("Changing your email is not available yet.");
+          if (patch.name) await clerkAccount.rename(patch.name);
+          return clerkAccount.settings(acct.updateProfile({ timezone: patch.timezone }));
+        })()
+      : USE_MOCKS ? mock(() => acct.updateProfile(patch)) : http("/me/settings", { method: "PATCH", body: JSON.stringify(patch) }),
   changePassword: (current: string, next: string): Promise<void> =>
-    USE_MOCKS ? mock(() => acct.changePassword(current, next)) : http("/me/password", { method: "POST", body: JSON.stringify({ current, next }) }),
+    USE_CLERK ? clerkAccount.changePassword(current, next) : USE_MOCKS ? mock(() => acct.changePassword(current, next)) : http("/me/password", { method: "POST", body: JSON.stringify({ current, next }) }),
   /** Turning on needs the 6-digit code from the authenticator app. */
   setTwoFactor: (on: boolean, code?: string): Promise<AccountSettings> =>
     USE_MOCKS ? mock(() => acct.setTwoFactor(on, code)) : http("/me/two-factor", { method: "POST", body: JSON.stringify({ on, code }) }),
   setNotifications: (n: AccountSettings["notifications"]): Promise<AccountSettings> =>
     USE_MOCKS ? mock(() => acct.setNotifications(n)) : http("/me/notifications", { method: "PUT", body: JSON.stringify(n) }),
-  sessions: (): Promise<Session[]> => (USE_MOCKS ? mock(({ now }) => acct.getSessions(now)) : http("/me/sessions")),
+  sessions: (): Promise<Session[]> => (USE_CLERK ? clerkAccount.sessions() : USE_MOCKS ? mock(({ now }) => acct.getSessions(now)) : http("/me/sessions")),
   revokeSession: (id: string): Promise<Session[]> =>
-    USE_MOCKS ? mock(({ now }) => acct.revokeSession(now, id)) : http(`/me/sessions/${enc(id)}`, { method: "DELETE" }),
+    USE_CLERK ? clerkAccount.revokeSession(id) : USE_MOCKS ? mock(({ now }) => acct.revokeSession(now, id)) : http(`/me/sessions/${enc(id)}`, { method: "DELETE" }),
   /** Starts a full export (account data, invoices, latest backup of every instance). A download link is emailed when ready. */
   requestExport: (): Promise<{ email: string }> =>
     USE_MOCKS ? mock(() => ({ email: acct.getSettings().email })) : http("/me/export", { method: "POST" }),
-  revokeOthers: (): Promise<Session[]> => (USE_MOCKS ? mock(({ now }) => acct.revokeOthers(now)) : http("/me/sessions", { method: "DELETE" })),
+  revokeOthers: (): Promise<Session[]> => (USE_CLERK ? clerkAccount.revokeOthers() : USE_MOCKS ? mock(({ now }) => acct.revokeOthers(now)) : http("/me/sessions", { method: "DELETE" })),
   /** Deletes the account. Fails while instances exist. */
   deleteAccount: (): Promise<void> =>
     USE_MOCKS

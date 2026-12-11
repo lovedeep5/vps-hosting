@@ -40,3 +40,50 @@ export interface Session {
   lastActiveAt: string;
   current: boolean;
 }
+
+// ---- teams (Clerk Organizations) -----------------------------------------------------------
+// Instances and billing belong to a team. Admins manage the team, billing, buying and deleting;
+// members use the team's instances.
+
+export type TeamRole = "admin" | "member";
+
+/** One entry in the team switcher. */
+export interface TeamSummary {
+  id: string;
+  name: string;
+  role: TeamRole;
+  active: boolean;
+}
+
+export interface TeamMember {
+  userId: string;
+  name: string;
+  email: string;
+  role: TeamRole;
+  /** ISO time */
+  joinedAt: string;
+  you: boolean;
+}
+
+export interface TeamInvite {
+  id: string;
+  email: string;
+  role: TeamRole;
+  /** ISO time */
+  sentAt: string;
+}
+
+/** The active team with its people. */
+export interface Team {
+  id: string;
+  name: string;
+  yourRole: TeamRole;
+  members: TeamMember[];
+  /** pending only */
+  invites: TeamInvite[];
+  /** most members the plan allows, null for no limit */
+  memberLimit: number | null;
+}
+
+/** From an invitation email link: whether the invitee already has an account. */
+export type InviteTicket = { ticket: string; status: "sign_up" | "sign_in" | "complete" };

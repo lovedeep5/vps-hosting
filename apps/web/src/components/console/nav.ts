@@ -29,6 +29,8 @@ export interface NavItem {
   badge?: "instances" | "failedJobs";
   /** only shown to staff */
   adminOnly?: boolean;
+  /** hidden from team members (admins of the active team only) */
+  teamAdminOnly?: boolean;
 }
 
 export interface AreaConfig {
@@ -52,12 +54,13 @@ export const AREAS: Record<Area, AreaConfig> = {
           { href: BASE, label: "Overview", icon: LayoutGrid, match: (p) => p === BASE },
           { href: `${BASE}/instances`, label: "Instances", icon: Server, match: under(`${BASE}/instances`), badge: "instances" },
           { href: `${BASE}/apps`, label: "Apps", icon: Boxes, match: (p) => p.startsWith(`${BASE}/apps`) || p.startsWith(`${BASE}/new`) },
-          { href: `${BASE}/billing`, label: "Billing", icon: CreditCard, match: under(`${BASE}/billing`) },
+          { href: `${BASE}/billing`, label: "Billing", icon: CreditCard, match: under(`${BASE}/billing`), teamAdminOnly: true },
         ],
       },
       {
         section: "Account",
         items: [
+          { href: `${BASE}/team`, label: "Team", icon: Users, match: under(`${BASE}/team`) },
           { href: `${BASE}/settings`, label: "Settings", icon: Settings, match: under(`${BASE}/settings`) },
           { href: ADMIN, label: "Admin", icon: Shield, match: () => false, adminOnly: true },
         ],

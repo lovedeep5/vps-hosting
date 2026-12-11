@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
-import { SignUp } from "@/components/auth/sign-up";
+import { Suspense } from "react";
+import { SignUp, SignUpOrInvite } from "@/components/auth/sign-up";
 
 export const metadata: Metadata = { title: "Create account" };
 
 export default function Page() {
-  return <SignUp />;
+  return (
+    <Suspense fallback={<SignUp />}>
+      <SignUpOrInvite />
+    </Suspense>
+  );
 }

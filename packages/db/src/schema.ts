@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigserial, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { bigint, bigserial, boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 /**
  * Transactional outbox. A state change and the job it triggers are written in the same
@@ -34,3 +34,49 @@ export const jobRuns = pgTable(
   },
   (t) => [uniqueIndex("job_runs_job_id_idx").on(t.jobId)],
 );
+
+// ---- people and teams, mirrored from Clerk by the webhook (apps/api/src/clerk-webhook.ts) ----------
+// Ids are Clerk's. `clerkUpdatedAt` (ms) drops out-of-order events; deletes are soft so history stays.
+// No foreign keys between them: Clerk does not promise event order, so a membership may arrive first.
+
+export const users = pgTable("users", {
+  id: text("id").primaryKey(),
+  email: text("email"),
+  name: text("name"),
+  /** platform staff: may open /admin (Clerk public_metadata.staff) */
+  staff: boolean("staff").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  clerkUpdatedAt: bigint("clerk_updated_at", { mode: "number" }).notNull().default(0),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+});
+
+/** A team (Clerk Organization): owns instances and billing. */
+export const organizations = pgTable("organizations", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  clerkUpdatedAt: bigint("clerk_updated_at", { mode: "number" }).notNull().default(0),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+});
+
+export const memberships = pgTable(
+  "memberships",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull(),
+    userId: text("user_id").notNull(),
+    role: text("role", { enum: ["admin", "member"] }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    clerkUpdatedAt: bigint("clerk_updated_at", { mode: "number" }).notNull().default(0),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (t) => [index("memberships_org_idx").on(t.orgId), index("memberships_user_idx").on(t.userId)],
+);
+
+/** Every webhook delivery we processed (svix-id), so retries and duplicates are ignored. */
+export const webhookEvents = pgTable("webhook_events", {
+  id: text("id").primaryKey(),
+  source: text("source").notNull(),
+  type: text("type").notNull(),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+});

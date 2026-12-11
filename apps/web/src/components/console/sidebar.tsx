@@ -8,20 +8,24 @@ import { Suspense, useEffect } from "react";
 import { Logo } from "@/components/shell/logo";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { auth, useAccount, useAdminJobs, useInstances } from "@/stores";
+import { auth, useAccount, useAdminJobs, useInstances, useTeams } from "@/stores";
 import { describe } from "@/components/dashboard/status";
 import { AREAS, BASE, type Area } from "./nav";
+import { TeamSwitcher } from "./team-switcher";
 
 /** Console sidebar: logo, New instance, sections, account. `onNavigate` closes the mobile drawer. */
 export function Sidebar({ area = "console", className, onNavigate }: { area?: Area; className?: string; onNavigate?: () => void }) {
   const cfg = AREAS[area];
+  // members can use instances but not buy them
+  const member = useTeams((s) => s.data?.find((t) => t.active)?.role === "member");
   return (
     <aside className={cn("flex flex-col border-r border-line bg-ink", className)}>
       <div className="flex h-16 shrink-0 items-center gap-3 border-b border-line px-5">
         <Logo href={cfg.home} onClick={onNavigate} />
         {cfg.tag && <span className="caps bg-dragonfruit px-1.5 py-0.5 text-[10px] text-on">{cfg.tag}</span>}
       </div>
-      {cfg.cta ? (
+      {area === "console" && <TeamSwitcher onNavigate={onNavigate} />}
+      {cfg.cta && !member ? (
         <div className="p-4">
           <Link href={cfg.cta.href} onClick={onNavigate} className={cn(buttonVariants({ variant: "primary", size: "sm" }), "w-full justify-between")}>
             {cfg.cta.label} <Plus strokeWidth={1.8} />
@@ -59,7 +63,11 @@ function Links({ area, path, onNavigate }: { area: Area; path: string | null; on
     else loadJobs();
   }, [area, load, loadJobs]);
   const attention = instances?.filter((i) => describe(i, null).attention).length ?? 0;
-  const NAV = AREAS[area].nav.map((g) => ({ ...g, items: g.items.filter((i) => !i.adminOnly || account?.role === "admin") }));
+  const member = useTeams((s) => s.data?.find((t) => t.active)?.role === "member");
+  const NAV = AREAS[area].nav.map((g) => ({
+    ...g,
+    items: g.items.filter((i) => (!i.adminOnly || account?.role === "admin") && !(i.teamAdminOnly && member)),
+  }));
 
   return (
     <nav aria-label="Console" className="grid gap-6 px-3 py-2">
