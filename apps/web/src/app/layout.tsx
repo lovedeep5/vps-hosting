@@ -36,7 +36,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body>
         {USE_CLERK ? (
           // Our own /login and /signup screens drive Clerk through api/ (ClerkBridge); the theme covers Clerk's own widgets.
-          <ClerkProvider signInUrl="/login" signUpUrl="/signup" appearance={{ theme: shadcn }}>
+          <ClerkProvider signInUrl="/login" signUpUrl="/signup" taskUrls={{ "choose-organization": "/onboarding" }} appearance={{ theme: shadcn }}>
             <ClerkBridge />
             <Providers>{children}</Providers>
           </ClerkProvider>

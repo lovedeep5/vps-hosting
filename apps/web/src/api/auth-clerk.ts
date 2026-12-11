@@ -45,7 +45,12 @@ export const clerkAuth = {
 
   /** Leaves for Google; the browser comes back through /sso-callback. */
   async google(): Promise<AuthStep> {
-    const { signIn } = await clerkReady();
+    const { clerk, signIn } = await clerkReady();
+    if (clerk.session) {
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- api/ has no router; full load lets the proxy route
+      window.location.assign("/dashboard"); // already signed in; proxy sends a team-less user to /onboarding
+      return new Promise(() => {});
+    }
     await signIn.reset(); // drop a half-finished attempt left from an earlier try
     check(await signIn.sso({ strategy: "oauth_google", redirectUrl: "/dashboard", redirectCallbackUrl: "/sso-callback" }));
     // Clerk normally navigates by itself; if it hasn't, follow Google's URL ourselves.
@@ -62,7 +67,8 @@ export const clerkAuth = {
    * an existing user who started from the sign-up screen goes the other way.
    */
   async finishGoogle(): Promise<void> {
-    const { signIn, signUp } = await clerkReady();
+    const { clerk, signIn, signUp } = await clerkReady();
+    if (clerk.session) return; // already signed in (possibly still picking a team): just go on
     if (signIn.status === "complete") return finalize(signIn);
     if (signIn.isTransferable) {
       check(await signUp.create({ transfer: true }));

@@ -4,6 +4,7 @@ import { USE_CLERK } from "@/api/client";
 
 // Pages anyone can open. Everything else needs a signed-in user who has picked a team.
 const isPublic = createRouteMatcher(["/", "/apps(.*)", "/login(.*)", "/signup(.*)", "/forgot-password(.*)", "/sso-callback(.*)", "/api/health"]);
+const isAuthForm = createRouteMatcher(["/login(.*)", "/signup(.*)"]);
 const isOnboarding = createRouteMatcher(["/onboarding(.*)"]);
 const isStaff = createRouteMatcher(["/admin(.*)"]);
 
@@ -11,6 +12,11 @@ type Claims = { metadata?: { staff?: boolean } };
 
 const withClerk = clerkMiddleware(
   async (auth, req) => {
+    if (isAuthForm(req) && !req.nextUrl.searchParams.has("__clerk_ticket")) {
+      // already signed in: skip the form (the dashboard guard below sends a team-less user to /onboarding)
+      const s = await auth({ treatPendingAsSignedOut: false });
+      if (s.userId) return NextResponse.redirect(new URL("/dashboard", req.url));
+    }
     if (isPublic(req)) return;
     // pending = signed in but has not chosen a team yet (Clerk's choose-organization task)
     const a = await auth({ treatPendingAsSignedOut: false });
