@@ -1,6 +1,6 @@
 // One function per endpoint. Each returns the same typed promise in mock and real mode.
 // Stores call these; components never do. Going live = fill in the http() side only.
-import { getMockBilling, http, mock, setMockBilling, USE_MOCKS, USE_CLERK } from "./client";
+import { getMockBilling, http, mock, setMockBilling, USE_API, USE_MOCKS, USE_CLERK } from "./client";
 import { mockAccount, mockActivity, mockEmptyUsage, mockUsage } from "@/mocks/data";
 import * as acct from "@/mocks/account";
 import * as team from "@/mocks/team";
@@ -29,6 +29,8 @@ import type {
   TeamSummary,
   Session,
   SignUpInput,
+  TwoFactorSetup,
+  NotificationPrefs,
   ActivityEvent,
   AppNotification,
   Backup,
@@ -49,6 +51,8 @@ import type {
 } from "@vps/types";
 
 const enc = encodeURIComponent;
+/** Endpoints apps/api already serves: real whenever the API is configured (see USE_API), else as before. */
+const MOCK_LIVE = USE_MOCKS && !USE_API;
 
 /** Copy of `o` without `keys` (mock side: strip admin-only fields). */
 function without<T extends object, K extends keyof T>(o: T, ...keys: K[]): Omit<T, K> {
@@ -70,7 +74,7 @@ function saleSizes(now: number) {
 
 export const instancesApi = {
   list: (): Promise<Instance[]> =>
-    USE_MOCKS ? mock(({ scenario, now }) => (scenario === "empty" ? [] : db.getDb(now).instances.map(billed))) : http("/instances"),
+    MOCK_LIVE ? mock(({ scenario, now }) => (scenario === "empty" ? [] : db.getDb(now).instances.map(billed))) : http("/instances"),
 
   get: (id: string): Promise<Instance> =>
     USE_MOCKS
@@ -219,14 +223,14 @@ export const orderApi = {
 
 export const usageApi = {
   summary: (): Promise<UsageSummary> =>
-    USE_MOCKS
+    MOCK_LIVE
       ? mock(({ scenario, now }) => (scenario === "empty" ? mockEmptyUsage(now) : mockUsage(now)))
       : http("/usage/summary"),
 };
 
 export const billingApi = {
   summary: (): Promise<BillingSummary> =>
-    USE_MOCKS
+    MOCK_LIVE
       ? mock(({ scenario, now }) => {
           const list = scenario === "empty" ? [] : db.getDb(now).instances;
           return { currency: "USD", monthlyTotal: list.reduce((s, i) => s + i.monthlyPrice, 0), nextInvoiceAt: db.nextFirst(now) };
@@ -234,7 +238,7 @@ export const billingApi = {
       : http("/billing/summary"),
 
   details: (): Promise<BillingDetails> =>
-    USE_MOCKS
+    MOCK_LIVE
       ? mock(({ scenario, now }) =>
           scenario === "empty"
             ? { state: "ok", currency: "USD", paymentMethod: null, lines: [], invoices: [] }
@@ -257,10 +261,10 @@ export const billingApi = {
 
 export const notificationsApi = {
   list: (): Promise<AppNotification[]> =>
-    USE_MOCKS ? mock(({ scenario, now }) => (scenario === "empty" ? [] : db.getDb(now).notifications)) : http("/notifications"),
+    MOCK_LIVE ? mock(({ scenario, now }) => (scenario === "empty" ? [] : db.getDb(now).notifications)) : http("/notifications"),
   /** Marks the given ids read, or all when `ids` is omitted. */
   markRead: (ids?: string[]): Promise<AppNotification[]> =>
-    USE_MOCKS
+    MOCK_LIVE
       ? mock(({ now }) => db.markNotificationsRead(db.getDb(now), ids))
       : http("/notifications/read", { method: "POST", body: JSON.stringify({ ids }) }),
 };
@@ -268,7 +272,7 @@ export const notificationsApi = {
 export const activityApi = {
   /** Recent events across all instances and billing, newest first. */
   list: (): Promise<ActivityEvent[]> =>
-    USE_MOCKS ? mock(({ scenario, now }) => (scenario === "empty" ? [] : mockActivity(now))) : http("/activity"),
+    MOCK_LIVE ? mock(({ scenario, now }) => (scenario === "empty" ? [] : mockActivity(now))) : http("/activity"),
 };
 
 export const accountApi = {
@@ -318,9 +322,20 @@ export const teamApi = {
   leave: (): Promise<void> => (T ? T.leave() : mock(({ now }) => team.leave(now))),
 };
 
+/** Mock settings with Clerk name/email/two-step, and email preferences from our API once it is live. */
+async function liveSettings(): Promise<AccountSettings> {
+  const [base, notifications] = await Promise.all([
+    mock(() => acct.getSettings()).then(clerkAccount.settings),
+    USE_API ? http<NotificationPrefs>("/me/notifications") : Promise.resolve(null),
+  ]);
+  return notifications ? { ...base, notifications } : base;
+}
+
+const MOCK_BACKUP_CODES = ["k7m2-q9xd", "p4wz-8hnc", "t2rv-6jbe", "f9ua-3sml", "x5ck-7pdq", "h8ne-2gwt", "c3yb-9vkf", "m6dr-4zah"];
+
 export const settingsApi = {
   get: (): Promise<AccountSettings> =>
-    USE_CLERK ? mock(() => acct.getSettings()).then(clerkAccount.settings) : USE_MOCKS ? mock(() => acct.getSettings()) : http("/me/settings"),
+    USE_CLERK ? liveSettings() : USE_MOCKS ? mock(() => acct.getSettings()) : http("/me/settings"),
   updateProfile: (patch: Partial<Pick<AccountSettings, "name" | "email" | "timezone">>): Promise<AccountSettings> =>
     USE_CLERK
       ? (async () => {
@@ -331,11 +346,26 @@ export const settingsApi = {
       : USE_MOCKS ? mock(() => acct.updateProfile(patch)) : http("/me/settings", { method: "PATCH", body: JSON.stringify(patch) }),
   changePassword: (current: string, next: string): Promise<void> =>
     USE_CLERK ? clerkAccount.changePassword(current, next) : USE_MOCKS ? mock(() => acct.changePassword(current, next)) : http("/me/password", { method: "POST", body: JSON.stringify({ current, next }) }),
-  /** Turning on needs the 6-digit code from the authenticator app. */
-  setTwoFactor: (on: boolean, code?: string): Promise<AccountSettings> =>
-    USE_MOCKS ? mock(() => acct.setTwoFactor(on, code)) : http("/me/two-factor", { method: "POST", body: JSON.stringify({ on, code }) }),
-  setNotifications: (n: AccountSettings["notifications"]): Promise<AccountSettings> =>
-    USE_MOCKS ? mock(() => acct.setNotifications(n)) : http("/me/notifications", { method: "PUT", body: JSON.stringify(n) }),
+  /** Authenticator-app setup: the secret to scan as a QR code (mock: a fixed demo key). */
+  startTwoFactor: (): Promise<TwoFactorSetup> =>
+    USE_CLERK
+      ? clerkAccount.startTwoFactor()
+      : mock(() => ({ uri: "otpauth://totp/YourBrand:you?secret=JBSWY3DPEHPK3PXP&issuer=YourBrand", secret: "JBSWY3DPEHPK3PXP" })),
+  /** Turning on needs the 6-digit code from the authenticator app; returns backup codes when there are new ones. */
+  setTwoFactor: async (on: boolean, code?: string): Promise<{ settings: AccountSettings; backupCodes: string[] }> => {
+    if (USE_CLERK) {
+      const backupCodes = await clerkAccount.setTwoFactor(on, code);
+      return { settings: await liveSettings(), backupCodes };
+    }
+    return mock(() => ({ settings: acct.setTwoFactor(on, code), backupCodes: on ? MOCK_BACKUP_CODES : [] }));
+  },
+  setNotifications: async (n: NotificationPrefs): Promise<AccountSettings> => {
+    if (USE_API) {
+      await http<NotificationPrefs>("/me/notifications", { method: "PUT", body: JSON.stringify(n) });
+      return liveSettings();
+    }
+    return USE_MOCKS ? mock(() => acct.setNotifications(n)) : http("/me/notifications", { method: "PUT", body: JSON.stringify(n) });
+  },
   sessions: (): Promise<Session[]> => (USE_CLERK ? clerkAccount.sessions() : USE_MOCKS ? mock(({ now }) => acct.getSessions(now)) : http("/me/sessions")),
   revokeSession: (id: string): Promise<Session[]> =>
     USE_CLERK ? clerkAccount.revokeSession(id) : USE_MOCKS ? mock(({ now }) => acct.revokeSession(now, id)) : http(`/me/sessions/${enc(id)}`, { method: "DELETE" }),

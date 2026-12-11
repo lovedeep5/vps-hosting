@@ -1,6 +1,6 @@
 // Real sign-in, sign-up, password reset and invitations on Clerk custom flows (SDK v7 "future" API).
 // Mirrors the mock rules in mocks/account.ts so the screens behave the same in both modes.
-import type { Account, AccountSettings, AuthStep, InviteTicket, Session, SignUpInput } from "@vps/types";
+import type { Account, AccountSettings, AuthStep, InviteTicket, Session, SignUpInput, TwoFactorSetup } from "@vps/types";
 import { check, clerkReady } from "./clerk";
 import { ApiError } from "./client";
 
@@ -156,6 +156,16 @@ export const clerkAuth = {
 
 // ---- the signed-in user ----------------------------------------------------------------------
 
+/** Clerk resource methods throw instead of returning { error }; turn that into a readable ApiError. */
+async function clerkCall<T>(fn: () => Promise<T>, fallback: string): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    const err = e as { errors?: { longMessage?: string; message?: string }[] };
+    throw new ApiError(err.errors?.[0]?.longMessage ?? err.errors?.[0]?.message ?? fallback);
+  }
+}
+
 async function user() {
   const { clerk } = await clerkReady();
   if (!clerk.user) throw new ApiError("You are signed out.", 401);
@@ -189,6 +199,24 @@ export const clerkAccount = {
       const err = e as { errors?: { longMessage?: string; message?: string }[] };
       throw new ApiError(err.errors?.[0]?.longMessage ?? err.errors?.[0]?.message ?? "Could not change the password.");
     }
+  },
+
+  /** Authenticator app: get a secret to scan, then confirm with a code (returns backup codes the first time). */
+  async startTwoFactor(): Promise<TwoFactorSetup> {
+    const u = await user();
+    const t = await clerkCall(() => u.createTOTP(), "Could not start the setup.");
+    return { uri: t.uri ?? "", secret: t.secret ?? "" };
+  },
+
+  async setTwoFactor(on: boolean, code?: string): Promise<string[]> {
+    const u = await user();
+    if (!on) {
+      await clerkCall(() => u.disableTOTP(), "Could not turn off two-step sign-in.");
+      return [];
+    }
+    const t = await clerkCall(() => u.verifyTOTP({ code: code ?? "" }), "That code did not work. Check the time on your phone and try again.");
+    await u.reload();
+    return t.backupCodes ?? [];
   },
 
   async sessions(): Promise<Session[]> {

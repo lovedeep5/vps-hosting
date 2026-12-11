@@ -80,3 +80,10 @@ export const webhookEvents = pgTable("webhook_events", {
   type: text("type").notNull(),
   receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Email preferences per user (Settings, Notifications). Missing row = defaults. */
+export const notificationPrefs = pgTable("notification_prefs", {
+  userId: text("user_id").primaryKey(),
+  prefs: jsonb("prefs").$type<Record<string, boolean>>().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

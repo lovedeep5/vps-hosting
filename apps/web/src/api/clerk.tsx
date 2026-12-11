@@ -5,7 +5,7 @@
 // api/team.ts call them. Nothing outside api/ imports from here except the root layout.
 import { useClerk, useSignIn, useSignUp } from "@clerk/nextjs";
 import { useEffect } from "react";
-import { ApiError } from "./client";
+import { ApiError, setTokenGetter } from "./client";
 
 type Clerk = ReturnType<typeof useClerk>;
 type SignIn = ReturnType<typeof useSignIn>["signIn"];
@@ -22,6 +22,7 @@ export function ClerkBridge() {
   useEffect(() => {
     if (!clerk.loaded) return;
     handles = { clerk, signIn, signUp };
+    setTokenGetter(async () => (clerk.session ? clerk.session.getToken() : null));
     for (const w of waiting) w(handles);
     waiting = [];
   }, [clerk, clerk.loaded, signIn, signUp]);

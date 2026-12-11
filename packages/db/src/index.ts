@@ -23,12 +23,17 @@ export function connect(url = env("DATABASE_URL"), max = 10) {
 export type Db = ReturnType<typeof connect>["db"];
 export type Sql = ReturnType<typeof connect>["sql"];
 
-/** Applies pending migrations from packages/db/drizzle. Safe to run on every start. */
+/**
+ * Applies pending migrations from packages/db/drizzle. Safe to run on every start, and from several
+ * processes at once: an advisory lock (held on this single connection) lets one migrate while the rest wait.
+ */
 export async function runMigrations(url = env("DATABASE_URL")) {
   const sql = postgres(url, { max: 1, onnotice: () => {} });
   try {
+    await sql`select pg_advisory_lock(727001)`;
     await migrate(drizzle(sql), { migrationsFolder: join(import.meta.dirname, "..", "drizzle") });
   } finally {
+    await sql`select pg_advisory_unlock(727001)`.catch(() => {});
     await sql.end();
   }
 }

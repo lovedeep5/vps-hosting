@@ -8,6 +8,24 @@ export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS !== "false";
  */
 export const USE_CLERK = process.env.NEXT_PUBLIC_AUTH !== "mock" && !!process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api";
+/**
+ * Our API (apps/api) is live for the endpoints it already serves (dashboard home, notification settings)
+ * once sign-in is real and NEXT_PUBLIC_API_URL points at it. Everything else stays mocked until its phase.
+ */
+export const USE_API = USE_CLERK && /^https?:\/\//.test(process.env.NEXT_PUBLIC_API_URL ?? "");
+
+/** Supplies the Clerk session token for API calls (set by ClerkBridge; null when signed out). */
+type TokenGetter = () => Promise<string | null>;
+let tokenReady: (fn: TokenGetter) => void = () => {};
+const tokenGetter: Promise<TokenGetter> = USE_CLERK && typeof window !== "undefined"
+  ? new Promise((resolve) => {
+      tokenReady = resolve;
+      setTimeout(() => resolve(async () => null), 15_000); // Clerk never loaded: call without a token (API answers 401)
+    })
+  : Promise.resolve(async () => null);
+export function setTokenGetter(fn: TokenGetter) {
+  tokenReady(fn);
+}
 
 export class ApiError extends Error {
   constructor(
@@ -21,12 +39,20 @@ export class ApiError extends Error {
 // ---- real ----------------------------------------------------------------
 
 export async function http<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(API_URL + path, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
-    credentials: "include",
-  });
-  if (!res.ok) throw new ApiError(`Request failed (${res.status})`, res.status);
+  const token = await (await tokenGetter)();
+  let res: Response;
+  try {
+    res = await fetch(API_URL + path, {
+      ...init,
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init?.headers },
+    });
+  } catch {
+    throw new ApiError("Could not reach the server.", 503);
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new ApiError(body?.error ?? `Request failed (${res.status})`, res.status);
+  }
   return (await res.json()) as T;
 }
 

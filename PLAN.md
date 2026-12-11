@@ -71,9 +71,9 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [x] 1.2 Login page and forgot password: Clerk custom flows; new-device and two-step codes; route protection in `proxy.ts` (signed out -> /login, no team -> /onboarding, /admin needs Clerk `public_metadata.staff`)
 - 1.3 Clerk webhook (sync users into DB): built and tested (`POST /webhooks/clerk` -> `users`, `organizations`, `memberships`, deduped by svix-id, ordered by Clerk's updated_at). Live once the Clerk webhook endpoint and its signing secret are set up
 - [x] 1.3b Teams (multi-tenant, Clerk Organizations): name your team after sign-up, team switcher, Team page (invite by email, admin/member roles, remove, cancel invitations, leave). Instances and billing will belong to the team; members cannot see Billing or buy
-- 1.4 App shell (sidebar, header, empty states)
-- 1.5 Dashboard home
-- 1.6 Account and profile settings
+- [x] 1.4 App shell (sidebar, header, empty states): real name, team and role from Clerk; API checks the Clerk session on every console call (401 signed out, 403 no team / members on admin-only routes)
+- [x] 1.5 Dashboard home: served by `apps/api` (instances, usage, billing total, activity, notifications), empty until Phases 3-6 fill them
+- [x] 1.6 Account and profile settings: name, password, devices and two-step sign-in (authenticator app + backup codes) on Clerk; email preferences saved by the API (`notification_prefs`)
 
 **Phase 2: Catalog and ordering**
 - 2.1 App catalog page

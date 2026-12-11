@@ -53,6 +53,7 @@ import type {
   Team,
   TeamRole,
   TeamSummary,
+  TwoFactorSetup,
 } from "@vps/types";
 import { create } from "zustand";
 import { createKeyedResource, createResource, reloadAll as reloadAllStores } from "./resource";
@@ -264,7 +265,10 @@ export const useSettings = createResource<
   AccountSettings,
   {
     updateProfile: (patch: Partial<Pick<AccountSettings, "name" | "email" | "timezone">>) => Promise<void>;
-    setTwoFactor: (on: boolean, code?: string) => Promise<void>;
+    /** authenticator-app setup: the secret to show as a QR code */
+    startTwoFactor: () => Promise<TwoFactorSetup>;
+    /** resolves with backup codes to show once (empty when turning off) */
+    setTwoFactor: (on: boolean, code?: string) => Promise<string[]>;
     setNotifications: (n: AccountSettings["notifications"]) => Promise<void>;
     changePassword: (current: string, next: string) => Promise<void>;
     deleteAccount: () => Promise<void>;
@@ -275,7 +279,12 @@ export const useSettings = createResource<
     set({ data: await settingsApi.updateProfile(patch) });
     useAccount.getState().load();
   },
-  setTwoFactor: async (on, code) => set({ data: await settingsApi.setTwoFactor(on, code) }),
+  startTwoFactor: () => settingsApi.startTwoFactor(),
+  setTwoFactor: async (on, code) => {
+    const r = await settingsApi.setTwoFactor(on, code);
+    set({ data: r.settings });
+    return r.backupCodes;
+  },
   setNotifications: async (n) => set({ data: await settingsApi.setNotifications(n) }),
   changePassword: (current, next) => settingsApi.changePassword(current, next),
   deleteAccount: () => settingsApi.deleteAccount(),

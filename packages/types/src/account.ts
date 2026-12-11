@@ -23,13 +23,22 @@ export type AuthStep = { next: "done" } | { next: "verify"; email: string };
 
 export type NotificationKey = "instanceDown" | "updateAvailable" | "backupFailed" | "billing" | "product";
 
+/** Which emails a user wants. Saved per user by the API (GET/PUT /me/notifications). */
+export type NotificationPrefs = Record<NotificationKey, boolean>;
+
+/** Start of authenticator-app setup: show `uri` as a QR code, or `secret` to type in. */
+export interface TwoFactorSetup {
+  uri: string;
+  secret: string;
+}
+
 export interface AccountSettings {
   name: string;
   email: string;
   /** IANA zone, e.g. "Asia/Kolkata" */
   timezone: string;
   twoFactor: boolean;
-  notifications: Record<NotificationKey, boolean>;
+  notifications: NotificationPrefs;
 }
 
 export interface Session {

@@ -2,6 +2,7 @@
 
 import { Monitor, ShieldCheck, Smartphone } from "lucide-react";
 import { useRouter } from "next/navigation";
+import QRCode from "qrcode";
 import { useEffect, useState } from "react";
 import { StatusTag } from "@/components/dashboard/status";
 import { LoadError } from "@/components/shell/load-error";
@@ -13,7 +14,7 @@ import { dayTimeInline } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { errText, toast, useInstances, useSessions, useSettings } from "@/stores";
-import type { AccountSettings, NotificationKey } from "@vps/types";
+import type { AccountSettings, NotificationKey, TwoFactorSetup } from "@vps/types";
 import { PageTitle } from "./parts";
 
 const ZONES = ["Asia/Kolkata", "Asia/Singapore", "Asia/Dubai", "Europe/London", "Europe/Berlin", "America/New_York", "America/Los_Angeles", "Australia/Sydney", "UTC"];
@@ -173,35 +174,42 @@ function Password() {
   );
 }
 
-/** Fake QR for the mock: a deterministic pattern with the three finder squares. */
-function MockQr() {
-  const n = 25;
-  const cells: [number, number][] = [];
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (((x * 7 + y * 13 + x * y) % 5) < 2) cells.push([x, y]);
-  const finder = (x: number, y: number) => (
-    <g key={`${x}-${y}`}>
-      <rect x={x} y={y} width={7} height={7} fill="var(--ink)" />
-      <rect x={x + 1} y={y + 1} width={5} height={5} fill="var(--paper)" />
-      <rect x={x + 2} y={y + 2} width={3} height={3} fill="var(--ink)" />
-    </g>
-  );
+/**
+ * QR code drawn as SVG from the setup URI (generated locally, nothing leaves the page).
+ * Always dark on light, in both themes: many authenticator apps cannot read an inverted code.
+ */
+function Qr({ text }: { text: string }) {
+  const m = QRCode.create(text, { errorCorrectionLevel: "M" }).modules;
+  const cells: React.ReactNode[] = [];
+  for (let y = 0; y < m.size; y++) for (let x = 0; x < m.size; x++) if (m.get(x, y)) cells.push(<rect key={`${x}.${y}`} x={x} y={y} width={1.02} height={1.02} />);
   return (
-    <svg viewBox={`-2 -2 ${n + 4} ${n + 4}`} className="size-40 bg-paper" role="img" aria-label="QR code for your authenticator app">
-      {cells.filter(([x, y]) => !((x < 8 && y < 8) || (x > n - 9 && y < 8) || (x < 8 && y > n - 9))).map(([x, y]) => (
-        <rect key={`${x}.${y}`} x={x} y={y} width={1} height={1} fill="var(--ink)" />
-      ))}
-      {finder(0, 0)}
-      {finder(n - 7, 0)}
-      {finder(0, n - 7)}
+    <svg viewBox={`-3 -3 ${m.size + 6} ${m.size + 6}`} className="size-40 shrink-0 bg-white" fill="var(--on)" role="img" aria-label="QR code for your authenticator app">
+      {cells}
     </svg>
   );
 }
 
+/** "JBSWY3DPEHPK3PXP" -> "JBSW Y3DP EHPK 3PXP", easier to type. */
+const groups = (secret: string) => secret.replace(/(.{4})/g, "$1 ").trim();
+
 function TwoFactor({ s }: { s: AccountSettings }) {
   const set = useSettings((x) => x.setTwoFactor);
+  const start = useSettings((x) => x.startTwoFactor);
   const [setup, setSetup] = useState(false);
+  const [secret, setSecret] = useState<TwoFactorSetup | null>(null);
+  const [setupError, setSetupError] = useState<string | null>(null);
   const [off, setOff] = useState(false);
   const [code, setCode] = useState("");
+  const [codes, setCodes] = useState<string[]>([]);
+
+  const begin = () => {
+    setCode("");
+    setSecret(null);
+    setSetupError(null);
+    setSetup(true);
+    start().then(setSecret, (e) => setSetupError(errText(e)));
+  };
+
   return (
     <Section title="Two-step sign-in" text="Ask for a code from an authenticator app after your password. Recommended.">
       <div className="flex flex-wrap items-center justify-between gap-4 border border-line p-5">
@@ -217,7 +225,7 @@ function TwoFactor({ s }: { s: AccountSettings }) {
             Turn off
           </Button>
         ) : (
-          <Button variant="primary" size="sm" onClick={() => (setCode(""), setSetup(true))}>
+          <Button variant="primary" size="sm" onClick={begin}>
             Set up
           </Button>
         )}
@@ -229,19 +237,39 @@ function TwoFactor({ s }: { s: AccountSettings }) {
         title="Set up two-step sign-in"
         confirmText="Turn on"
         onConfirm={async () => {
-          await set(true, code);
+          if (!secret) throw new Error(setupError ?? "Still preparing. Try again in a moment.");
+          const backup = await set(true, code);
           toast("Two-step sign-in is on.");
+          if (backup.length) setCodes(backup);
         }}
       >
         <p>Scan this with Google Authenticator, 1Password or similar, then enter the 6-digit code it shows.</p>
         <div className="my-3 flex flex-wrap items-center gap-5">
-          <MockQr />
+          {secret ? <Qr text={secret.uri} /> : <Skeleton className="size-40" />}
           <div className="min-w-0">
             <p className="label">Or enter this key</p>
-            <p className="mt-1.5 font-mono text-sm break-all text-paper">JBSW Y3DP EHPK 3PXP</p>
+            {secret ? (
+              <p className="mt-1.5 font-mono text-sm break-all text-paper">{groups(secret.secret)}</p>
+            ) : (
+              <p className="mt-1.5 text-sm text-dim">{setupError ?? "Preparing."}</p>
+            )}
           </div>
         </div>
         <CodeInput value={code} onChange={setCode} />
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={codes.length > 0}
+        onOpenChange={(o) => !o && setCodes([])}
+        title="Save your backup codes"
+        confirmText="I saved them"
+        onConfirm={() => setCodes([])}
+      >
+        <p>Each code signs you in once if you lose your phone. They are shown only now: copy them somewhere safe.</p>
+        <ul className="my-2 grid grid-cols-2 gap-x-6 gap-y-1.5 border border-line p-4 font-mono text-sm text-paper">
+          {codes.map((c) => (
+            <li key={c}>{c}</li>
+          ))}
+        </ul>
       </ConfirmDialog>
       <ConfirmDialog
         open={off}
