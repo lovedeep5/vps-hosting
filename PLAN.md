@@ -62,7 +62,7 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [x] U.10 Missing pieces: stop/start, resize (size, price and IP change), cancel at period end and resume, backup schedule and download, data export, past-due and paused-for-payment states (banner, billing panel, retry), notifications bell, search palette ("/" or Ctrl+K), 404 and error pages. Admin: pricing as provider cost x markup per tier and provider (server types per region, price history), providers page (regions on/off, pause), audit log, user/instance/job detail pages. Trial needs a card upfront (answers open question 3)
 
 **Phase 0: Foundations**
-- 0.1 Repo, environments, CI/CD through Dokploy
+- [x] 0.1 Repo, environments, CI/CD through Dokploy: Dockerfile (standalone Next), `/api/health`, GitHub Actions (lint, typecheck, build). Dokploy project `vps-hosting`, app `web` builds from `main` on push; live at https://preview.n8nautomation.cloud behind a basic-auth login (credentials in root `.env`)
 - 0.2 Postgres and migrations, Redis/BullMQ skeleton
 - 0.3 Shared types package (move web types so API and web use the same ones)
 
