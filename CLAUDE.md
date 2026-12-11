@@ -12,7 +12,7 @@ Self-serve marketplace: user picks an app + server size, pays, we provision a de
 - One VPS per user instance, no exceptions. Any app is added via a template (data, not code); no app is special-cased in platform code.
 - An app can only be enabled when its license allows commercial hosting. **n8n is pending** (needs written approval from n8n); launch without it otherwise.
 - Dokploy deploys our control plane only, never customer servers.
-- Web data flow: `mocks/` > `api/` (typed promise per endpoint; mock vs real switched in one place) > Zustand stores (data + loading/error) > components. Components read stores only, never mocks or fetch. Going live must only touch `api/`.
+- Web data flow: `mocks/` > `api/` (typed promise per endpoint; mock vs real switched in one place) > Zustand stores (data + loading/error) > components. Types come from `@vps/types` (`packages/types`), shared with the API. Components read stores only, never mocks or fetch. Going live must only touch `api/`.
 - Stack: Next.js + Tailwind + shadcn/ui + Motion + Zustand, TypeScript modular-monolith API, Postgres + Redis/BullMQ with outbox, Go agent on each VPS, Stripe, Clerk. Repo: https://github.com/lovedeep5/vps-hosting.git
 
 ## Hard rules (UI)
@@ -23,11 +23,12 @@ Self-serve marketplace: user picks an app + server size, pays, we provision a de
 
 ## Files
 - `apps/web/`: the Next.js app (pnpm + Turborepo monorepo; `pnpm dev` / `build` / `lint` / `typecheck` from the root or the app). Next 16 has breaking changes: read `apps/web/AGENTS.md` and the docs in `node_modules/next/dist/docs/` before using a Next API.
-  - `src/types` (domain contract), `src/mocks` (only api/ imports it), `src/api` (mock vs real in `client.ts`), `src/stores` (Zustand, `createResource`), `src/components/{ui,shell,console,admin,auth,dashboard,apps,globe,motion,dev}`.
+  - `src/mocks` (only api/ imports it), `src/api` (mock vs real in `client.ts`), `src/stores` (Zustand, `createResource`), `src/components/{ui,shell,console,admin,auth,dashboard,apps,globe,motion,dev}`.
   - The customer console lives at `/dashboard` (`app/dashboard`, shell and pages in `components/console`). `/` and `/apps` (top-nav layout in `app/(console)`) are kept as marketing-site drafts; build new screens in the console. The staff admin area lives at `/admin` (`app/admin`, pages in `components/admin`, same shell with `area="admin"`). Auth screens live in `app/(auth)` (`/login`, `/signup`, `/forgot-password`).
   - Mock data: `mocks/db.ts` (in-memory DB with time-based jobs, reset on reload), `mocks/account.ts` (auth + settings), `mocks/data.ts` (catalog, usage, activity), `mocks/admin.ts` (platform users, instances, jobs, app switches, providers, pricing, audit log; the customer catalog and order form read it). Price math lives in `lib/pricing.ts`.
   - Dev mock panel (bottom left) switches normal / empty / error / slow; every screen must handle all four. Its Billing row switches paid / past due / paused.
 - Backend (Node 24 runs the TypeScript directly, no build step; `import ... from "./x.ts"` with the extension):
+  - `packages/types` (`@vps/types`): the API contract (what the API sends and receives), types only, split by area (instances, overview, catalog, billing, account, admin, health). Web and API both import it; DB rows stay in `@vps/db` and the API maps between them. Imports inside it use the `.ts` extension.
   - `packages/db` (`@vps/db`): Drizzle schema, migrations in `drizzle/` (`pnpm --filter @vps/db generate` after a schema change), `connect()`, `runMigrations()`, `enqueue(tx, topic, payload)` for the outbox, queue names. Other packages import drizzle helpers from here, never `drizzle-orm` directly (two copies break types).
   - `apps/api` (`@vps/api`): Fastify; applies migrations on start; `/health`.
   - `apps/worker` (`@vps/worker`): outbox relay, BullMQ job handlers (`src/handlers.ts`, must be idempotent), retries, dead-letter queue, heartbeat.

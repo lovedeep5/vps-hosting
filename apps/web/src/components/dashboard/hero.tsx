@@ -8,7 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { countWord, money, plural, shortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { BillingSummary } from "@/types";
+import type { BillingSummary } from "@vps/types";
 
 export type HeroState =
   | { kind: "loading" }

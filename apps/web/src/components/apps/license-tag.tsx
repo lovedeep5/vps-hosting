@@ -1,5 +1,5 @@
 import { StatusTag } from "@/components/dashboard/status";
-import type { CatalogApp } from "@/types";
+import type { CatalogApp } from "@vps/types";
 
 /** Only "yes" may be installed (PLAN.md section 5). */
 export const canInstall = (app: CatalogApp) => app.license.commercialHosting === "yes";

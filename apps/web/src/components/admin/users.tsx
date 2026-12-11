@@ -11,7 +11,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { duration, longDate, money } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
 import { adminActions, errText, toast, useAdminUsers } from "@/stores";
-import type { AdminUser } from "@/types";
+import type { AdminUser } from "@vps/types";
 import { EmptyRow, FilterTabs, SearchBox, SkeletonRows, TableCard, td, th } from "./ui";
 
 type F = "all" | AdminUser["status"];

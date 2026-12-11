@@ -3,7 +3,7 @@
 import { CellReveal, CountUp } from "@/components/motion";
 import { Skeleton } from "@/components/ui/skeleton";
 import { plural } from "@/lib/format";
-import type { Instance, UsageSummary } from "@/types";
+import type { Instance, UsageSummary } from "@vps/types";
 import { Cells, Swatch } from "./cells";
 import { describe } from "./status";
 

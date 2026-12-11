@@ -14,7 +14,7 @@ import { shortDate } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { errText, IDLE, instanceActions, toast, useInstance, useInstances } from "@/stores";
-import type { Instance } from "@/types";
+import type { Instance } from "@vps/types";
 import { BASE } from "../nav";
 import { SIZE } from "../parts";
 import { BackupsTab } from "./backups-tab";

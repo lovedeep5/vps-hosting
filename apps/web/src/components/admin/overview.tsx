@@ -12,7 +12,7 @@ import { money } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
 import { dayTime } from "@/lib/format";
 import { useAdminJobs, useAdminStats } from "@/stores";
-import type { AdminStats } from "@/types";
+import type { AdminStats } from "@vps/types";
 
 function kpis(s: AdminStats): Kpi[] {
   return [

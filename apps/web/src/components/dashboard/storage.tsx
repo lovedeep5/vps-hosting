@@ -3,7 +3,7 @@
 import { motion } from "motion/react";
 import { EASE_OUT } from "@/components/motion";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { UsageSummary } from "@/types";
+import type { UsageSummary } from "@vps/types";
 
 const FILLS = ["bg-paper", "bg-blueberry", "bg-rind", "bg-dragonfruit", "bg-yellow"];
 

@@ -13,7 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { errText, toast, useApps, useInstances, useOrderOptions } from "@/stores";
-import type { CatalogApp, OrderOptions, SizeId } from "@/types";
+import type { CatalogApp, OrderOptions, SizeId } from "@vps/types";
 import { BASE } from "./nav";
 
 const RANK: Record<SizeId, number> = { small: 0, medium: 1, large: 2 };

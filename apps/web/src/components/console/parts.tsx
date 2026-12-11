@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { dayTime, money, shortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useInstances } from "@/stores";
-import type { ActivityEvent, BillingSummary, Instance } from "@/types";
+import type { ActivityEvent, BillingSummary, Instance } from "@vps/types";
 import { BASE } from "./nav";
 
 export const SIZE = { small: "Small", medium: "Medium", large: "Large" } as const;

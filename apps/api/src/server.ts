@@ -1,6 +1,7 @@
 import Fastify from "fastify";
 import { Redis } from "ioredis";
 import { connect, env, WORKER_HEARTBEAT_KEY } from "@vps/db";
+import type { HealthStatus } from "@vps/types";
 
 const withTimeout = <T>(p: Promise<T>, ms: number) =>
   Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), ms))]);
@@ -25,13 +26,14 @@ export function buildServer(opts: { databaseUrl?: string; redisUrl?: string; log
       }
     };
     const [db, queue] = await Promise.all([check(() => sql`select 1`), check(() => redis.ping())]);
-    let worker: "ok" | "stale" | "unknown" = "unknown";
+    let worker: HealthStatus["worker"] = "unknown";
     if (queue === "ok") {
       const seen = await redis.get(WORKER_HEARTBEAT_KEY).catch(() => null);
       worker = seen ? (Date.now() - Date.parse(seen) < 30_000 ? "ok" : "stale") : "stale";
     }
     const ok = db === "ok" && queue === "ok";
-    return reply.code(ok ? 200 : 503).send({ status: ok ? "ok" : "down", db, queue, worker });
+    const body: HealthStatus = { status: ok ? "ok" : "down", db, queue, worker };
+    return reply.code(ok ? 200 : 503).send(body);
   });
 
   app.addHook("onClose", async () => {

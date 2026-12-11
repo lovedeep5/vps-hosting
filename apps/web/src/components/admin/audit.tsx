@@ -9,7 +9,7 @@ import { dayTime } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { useAudit } from "@/stores";
-import type { AuditEntry } from "@/types";
+import type { AuditEntry } from "@vps/types";
 import { EmptyRow, FilterTabs, SearchBox, SkeletonRows, TableCard, td, th } from "./ui";
 
 type F = "all" | AuditEntry["actor"]["kind"];

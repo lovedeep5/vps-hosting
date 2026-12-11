@@ -7,7 +7,9 @@ WORKDIR /repo
 FROM base AS build
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/web/package.json apps/web/
+COPY packages/types/package.json packages/types/
 RUN pnpm install --frozen-lockfile --filter @vps/web...
+COPY packages/types packages/types
 COPY apps/web apps/web
 RUN mkdir -p apps/web/public && pnpm --filter @vps/web build
 

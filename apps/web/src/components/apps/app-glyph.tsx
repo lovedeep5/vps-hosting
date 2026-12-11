@@ -1,7 +1,7 @@
 import { Activity, Box, ChartNoAxesColumn, Cloud, Database, GitBranch, KeyRound, Mail, PenLine, Workflow, type LucideIcon } from "lucide-react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
-import type { AppColor, AppGlyph as GlyphKey } from "@/types";
+import type { AppColor, AppGlyph as GlyphKey } from "@vps/types";
 
 const ICON: Record<GlyphKey, LucideIcon> = {
   pen: PenLine,

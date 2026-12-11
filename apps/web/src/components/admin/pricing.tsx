@@ -11,7 +11,7 @@ import { longDate, money } from "@/lib/format";
 import { mappingOpen, tierMargin, tierPrice } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 import { errText, toast, usePricing, useProviders } from "@/stores";
-import type { PricingConfig, Provider } from "@/types";
+import type { PricingConfig, Provider } from "@vps/types";
 import { td, th } from "./ui";
 
 /**

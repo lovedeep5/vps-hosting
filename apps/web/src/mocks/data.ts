@@ -1,6 +1,6 @@
 // Fake data for Phase U. Only api/ may import this file.
 // Times are built relative to `now` (passed in at request time, never at module load or render).
-import type { Account, ActivityEvent, CatalogApp, UsagePoint, UsageSummary } from "@/types";
+import type { Account, ActivityEvent, CatalogApp, UsagePoint, UsageSummary } from "@vps/types";
 
 const min = 60_000;
 const hour = 60 * min;

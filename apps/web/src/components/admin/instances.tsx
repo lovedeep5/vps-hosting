@@ -11,7 +11,7 @@ import { duration } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { useAdminInstances } from "@/stores";
-import type { AdminInstance } from "@/types";
+import type { AdminInstance } from "@vps/types";
 import { EmptyRow, FilterTabs, SearchBox, SkeletonRows, TableCard, td, th } from "./ui";
 
 type F = "all" | "running" | "down" | "setup" | "failed" | "suspended";

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { EASE_IN_OUT } from "@/components/motion";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import type { UsagePoint } from "@/types";
+import type { UsagePoint } from "@vps/types";
 import { Swatch } from "./cells";
 
 type Metric = "cpu" | "memory";

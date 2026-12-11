@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { IDLE, useLogs } from "@/stores";
-import type { Instance, LogLine } from "@/types";
+import type { Instance, LogLine } from "@vps/types";
 
 const LEVELS = [
   { id: "all", label: "All" },

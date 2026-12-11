@@ -39,7 +39,7 @@ import type {
   OrderOptions,
   SizeId,
   UsageSummary,
-} from "@/types";
+} from "@vps/types";
 
 const enc = encodeURIComponent;
 

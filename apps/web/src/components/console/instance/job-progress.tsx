@@ -6,7 +6,7 @@ import { useEffect } from "react";
 import { EASE_OUT } from "@/components/motion";
 import { cn } from "@/lib/utils";
 import { useJobs, watchJob } from "@/stores";
-import type { Instance, JobKind } from "@/types";
+import type { Instance, JobKind } from "@vps/types";
 
 const TITLE: Record<JobKind, (i: Instance) => string> = {
   provision: (i) => `Setting up ${i.name}`,

@@ -12,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useApps } from "@/stores";
-import type { CatalogApp } from "@/types";
+import type { CatalogApp } from "@vps/types";
 import { BASE } from "./nav";
 import { PageTitle } from "./parts";
 

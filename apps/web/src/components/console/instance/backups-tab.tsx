@@ -10,7 +10,7 @@ import { dayTime, dayTimeInline, duration } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { inputClass } from "@/components/ui/field";
 import { errText, IDLE, instanceActions, toast, useBackups, useBackupSchedule, useSettings } from "@/stores";
-import type { Backup, BackupSchedule, Instance } from "@/types";
+import type { Backup, BackupSchedule, Instance } from "@vps/types";
 import { LoadError } from "@/components/shell/load-error";
 
 const KIND: Record<Backup["kind"], [Tone, string]> = {

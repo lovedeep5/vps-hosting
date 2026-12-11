@@ -48,7 +48,7 @@ import type {
   LogLine,
   OrderOptions,
   UsageSummary,
-} from "@/types";
+} from "@vps/types";
 import { create } from "zustand";
 import { createKeyedResource, createResource, reloadAll as reloadAllStores } from "./resource";
 

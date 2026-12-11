@@ -7,7 +7,7 @@ import { StatusTag, type Tone } from "@/components/dashboard/status";
 import { LoadError } from "@/components/shell/load-error";
 import { Switch } from "@/components/ui/field";
 import { errText, toast, useAdminApps } from "@/stores";
-import type { CommercialHosting } from "@/types";
+import type { CommercialHosting } from "@vps/types";
 import { EmptyRow, SkeletonRows, TableCard, td, th } from "./ui";
 
 const LICENSE: Record<CommercialHosting, [Tone, string]> = {

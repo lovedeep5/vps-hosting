@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errText, IDLE, instanceActions, toast, useDomains } from "@/stores";
-import type { Domain, Instance } from "@/types";
+import type { Domain, Instance } from "@vps/types";
 
 export function DomainsTab({ i }: { i: Instance }) {
   const entry = useDomains((s) => s.byKey[i.id] ?? IDLE);

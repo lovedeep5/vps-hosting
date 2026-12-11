@@ -1,6 +1,6 @@
 import { duration } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { Instance } from "@/types";
+import type { Instance } from "@vps/types";
 
 export type Tone = "ok" | "warn" | "bad" | "info";
 

@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { money, shortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { errText, instanceActions, toast, useApps, useInstances, useOrderOptions } from "@/stores";
-import type { Instance, SizeId } from "@/types";
+import type { Instance, SizeId } from "@vps/types";
 import { BASE } from "../nav";
 import { SIZE } from "../parts";
 

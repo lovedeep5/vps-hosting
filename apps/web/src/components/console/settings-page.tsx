@@ -13,7 +13,7 @@ import { dayTimeInline } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { errText, toast, useInstances, useSessions, useSettings } from "@/stores";
-import type { AccountSettings, NotificationKey } from "@/types";
+import type { AccountSettings, NotificationKey } from "@vps/types";
 import { PageTitle } from "./parts";
 
 const ZONES = ["Asia/Kolkata", "Asia/Singapore", "Asia/Dubai", "Europe/London", "Europe/Berlin", "America/New_York", "America/Los_Angeles", "Australia/Sydney", "UTC"];

@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { longDate, money, shortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { errText, toast, useBillingDetails } from "@/stores";
-import type { BillingDetails, Invoice } from "@/types";
+import type { BillingDetails, Invoice } from "@vps/types";
 import { BASE } from "./nav";
 import { PageTitle, SIZE } from "./parts";
 

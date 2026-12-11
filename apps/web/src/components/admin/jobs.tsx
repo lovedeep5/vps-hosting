@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { dayTime } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
 import { errText, toast, useAdminJobs } from "@/stores";
-import type { AdminJob } from "@/types";
+import type { AdminJob } from "@vps/types";
 import { EmptyRow, FilterTabs, SkeletonRows, TableCard, td, th } from "./ui";
 
 type F = "all" | AdminJob["status"];

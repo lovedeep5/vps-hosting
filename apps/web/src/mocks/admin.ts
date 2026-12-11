@@ -18,7 +18,7 @@ import type {
   Region,
   Size,
   StepState,
-} from "@/types";
+} from "@vps/types";
 import { tierPrice } from "@/lib/pricing";
 import { mockAccount, mockCatalog } from "./data";
 import { REGIONS, SIZES } from "./db";

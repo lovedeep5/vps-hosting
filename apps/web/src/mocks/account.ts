@@ -1,7 +1,7 @@
 // Mock auth and account settings. Only api/ may import this.
 // Rules so every state can be tried: the password "wrongpass" fails sign-in, code "000000" is rejected,
 // any other 6-digit code works, and "taken@example.com" is already registered.
-import type { AccountSettings, AuthStep, Session, SignUpInput } from "@/types";
+import type { AccountSettings, AuthStep, Session, SignUpInput } from "@vps/types";
 
 const min = 60_000;
 const hour = 60 * min;

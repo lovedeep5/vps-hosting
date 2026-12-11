@@ -17,6 +17,9 @@ importers:
       '@vps/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@vps/types':
+        specifier: workspace:*
+        version: link:../../packages/types
       fastify:
         specifier: ^5.12.8
         version: 5.12.8
@@ -36,6 +39,9 @@ importers:
       '@base-ui/react':
         specifier: ^1.9.0
         version: 1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@vps/types':
+        specifier: workspace:*
+        version: link:../../packages/types
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -126,6 +132,15 @@ importers:
       drizzle-kit:
         specifier: ^0.31.11
         version: 0.31.11
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  packages/types:
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.5
+        version: 24.19.5
       typescript:
         specifier: ^5.9.3
         version: 5.9.3

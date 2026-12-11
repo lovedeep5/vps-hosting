@@ -64,7 +64,7 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 **Phase 0: Foundations**
 - [x] 0.1 Repo, environments, CI/CD through Dokploy: Dockerfile (standalone Next), `/api/health`, GitHub Actions (lint, typecheck, build). Dokploy project `vps-hosting`, app `web` builds from `main` on push; live at https://preview.n8nautomation.cloud behind a basic-auth login (credentials in root `.env`)
 - [x] 0.2 Postgres and migrations, Redis/BullMQ skeleton: `packages/db` (Drizzle, `outbox` + `job_runs`), `apps/api` (Fastify, `/health`, migrates on start), `apps/worker` (outbox relay with SKIP LOCKED and idempotent job ids, 3 retries with backoff, dead-letter queue, heartbeat). Integration tests in CI. On Dokploy: Postgres 17 and Redis 7 (internal only), api at https://preview-api.n8nautomation.cloud, worker
-- 0.3 Shared types package (move web types so API and web use the same ones)
+- [x] 0.3 Shared types package (move web types so API and web use the same ones): `packages/types` (`@vps/types`), 55 types split by area plus `HealthStatus`; web imports it (old `src/types` removed), API `/health` uses it
 
 **Phase 1: Accounts and shell**
 - 1.1 Signup page

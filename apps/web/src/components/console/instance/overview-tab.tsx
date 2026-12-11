@@ -7,7 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { dayTime, longDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { IDLE, useMetrics } from "@/stores";
-import type { Instance, InstanceMetrics } from "@/types";
+import type { Instance, InstanceMetrics } from "@vps/types";
 
 export function OverviewTab({ i, now }: { i: Instance; now: number | null }) {
   const entry = useMetrics((s) => s.byKey[i.id] ?? IDLE);

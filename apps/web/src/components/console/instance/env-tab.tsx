@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { IDLE, instanceActions, toast, useEnv } from "@/stores";
-import type { EnvVar, Instance } from "@/types";
+import type { EnvVar, Instance } from "@vps/types";
 
 const input = "h-10 w-full min-w-0 border border-line bg-transparent px-3 font-mono text-sm outline-none focus:border-paper disabled:text-dim";
 

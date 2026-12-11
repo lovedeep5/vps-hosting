@@ -12,7 +12,7 @@ import { duration, money } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { errText, toast, useProviders } from "@/stores";
-import type { Provider } from "@/types";
+import type { Provider } from "@vps/types";
 import { td, th } from "./ui";
 
 const STATUS: Record<Provider["status"], [Tone, string]> = { live: ["ok", "Live"], paused: ["warn", "Paused"], planned: ["info", "Planned"] };

@@ -1,4 +1,4 @@
-import type { PricingTier, Provider, TierMapping } from "@/types";
+import type { PricingTier, Provider, TierMapping } from "@vps/types";
 
 /** A mapping counts when its provider is live and its region is open for orders. */
 export function mappingOpen(m: TierMapping, providers: Provider[]) {

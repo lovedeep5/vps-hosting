@@ -12,7 +12,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { money, plural, shortDate } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
 import { useAccount, useActivity, useBilling, useInstances, useUsage } from "@/stores";
-import type { BillingSummary, Instance, UsageSummary } from "@/types";
+import type { BillingSummary, Instance, UsageSummary } from "@vps/types";
 import { BASE } from "./nav";
 import { ActivityFeed, AttentionList, BillingPanel, GetStarted, HealthList, KpiRow, PageTitle, PanelHead, type Kpi } from "./parts";
 

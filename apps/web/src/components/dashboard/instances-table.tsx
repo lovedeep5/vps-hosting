@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { dayTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useInstances } from "@/stores";
-import type { Instance } from "@/types";
+import type { Instance } from "@vps/types";
 import { describe, StatusTag } from "./status";
 
 const SIZE = { small: "Small", medium: "Medium", large: "Large" } as const;

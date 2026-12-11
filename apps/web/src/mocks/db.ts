@@ -19,7 +19,7 @@ import type {
   Region,
   Size,
   SizeId,
-} from "@/types";
+} from "@vps/types";
 import { mockCatalog } from "./data";
 
 const sec = 1000;

@@ -14,7 +14,7 @@ import { dayTime, duration, longDate, money } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { adminActions, errText, IDLE, toast, useAdminInstance, useAdminJob, useAdminJobs, useAdminUser, useAdminUsers, type Entry } from "@/stores";
-import type { AdminInstance, AdminJob, AdminUser } from "@/types";
+import type { AdminInstance, AdminJob, AdminUser } from "@vps/types";
 import { AuditHead, AuditRows } from "./audit";
 import { td, th } from "./ui";
 

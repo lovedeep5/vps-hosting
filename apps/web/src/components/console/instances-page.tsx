@@ -11,7 +11,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useNow } from "@/lib/use-now";
 import { useInstances } from "@/stores";
-import type { Instance } from "@/types";
+import type { Instance } from "@vps/types";
 import { BASE } from "./nav";
 import { GetStarted, PageTitle } from "./parts";
 
