@@ -18,7 +18,11 @@
     "lint": {},
     "typecheck": {},
     "test": {
-      "cache": false
+      "cache": false,
+      "passThroughEnv": [
+        "DATABASE_URL",
+        "REDIS_URL"
+      ]
     }
   }
 }
