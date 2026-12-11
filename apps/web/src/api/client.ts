@@ -42,6 +42,21 @@ export function setMockScenario(s: MockScenario) {
   localStorage.setItem(SCENARIO_KEY, s);
 }
 
+/** Dev-only: pretend the last charge failed ("past_due") or retries ran out ("suspended"). */
+export type MockBilling = "ok" | "past_due" | "suspended";
+export const MOCK_BILLING: MockBilling[] = ["ok", "past_due", "suspended"];
+const BILLING_KEY = "mock-billing";
+
+export function getMockBilling(): MockBilling {
+  if (typeof window === "undefined") return "ok";
+  const s = localStorage.getItem(BILLING_KEY) as MockBilling | null;
+  return s && MOCK_BILLING.includes(s) ? s : "ok";
+}
+
+export function setMockBilling(s: MockBilling) {
+  localStorage.setItem(BILLING_KEY, s);
+}
+
 /**
  * Resolve fake data like a network call: 300-600 ms (2.5 s when "slow"), throws when "error".
  * `produce` gets the scenario and the request time, so mocks never call Date.now() themselves.

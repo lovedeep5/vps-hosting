@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
+import { ADMIN } from "@/components/console/nav";
 import { PageTitle, SIZE } from "@/components/console/parts";
 import { StatusTag, type Tone } from "@/components/dashboard/status";
 import { LoadError } from "@/components/shell/load-error";
@@ -117,7 +119,9 @@ export function AdminInstances() {
                 return (
                   <tr key={i.id} className="hover:bg-raised">
                     <td className={td}>
-                      <span className="block font-semibold">{i.name}</span>
+                      <Link href={`${ADMIN}/instances/${i.id}`} className="block font-semibold hover:underline">
+                        {i.name}
+                      </Link>
                       <span className="block text-xs text-dim">{i.ownerEmail}</span>
                     </td>
                     <td className={td}>

@@ -62,6 +62,7 @@ export function SettingsPage() {
         <TwoFactor s={data} />
         <Sessions />
         <Notifications s={data} />
+        <ExportData />
         <DeleteAccount />
       </div>
     </>
@@ -342,6 +343,33 @@ function Notifications({ s }: { s: AccountSettings }) {
   );
 }
 
+function ExportData() {
+  const request = useSettings((x) => x.requestExport);
+  const [busy, setBusy] = useState(false);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  return (
+    <Section title="Export your data" text="Account details, invoices and the latest backup of every instance, as one archive. Ready in a few minutes.">
+      {sentTo ? (
+        <p className="text-sm">We are preparing it. The download link goes to {sentTo} and works for 7 days.</p>
+      ) : (
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            request()
+              .then((r) => setSentTo(r.email), (e) => toast(errText(e), "bad"))
+              .finally(() => setBusy(false));
+          }}
+        >
+          {busy ? "Starting" : "Export everything"}
+        </Button>
+      )}
+    </Section>
+  );
+}
+
 function DeleteAccount() {
   const router = useRouter();
   const instances = useInstances((s) => s.data);
@@ -354,7 +382,7 @@ function DeleteAccount() {
   return (
     <Section title="Delete account" danger text="Closes your account and removes your data within 30 days. Invoices are kept, as the law requires.">
       <p className="text-sm text-dim">
-        {count > 0 ? `You have ${count} ${count === 1 ? "instance" : "instances"}. Delete ${count === 1 ? "it" : "them"} first, from each instance's Settings tab.` : "You have no instances, so you can delete your account."}
+        {count > 0 ? `You have ${count} ${count === 1 ? "instance" : "instances"}. Delete ${count === 1 ? "it" : "them"} first, from each instance's Settings tab. Export your data before you do.` : "You have no instances, so you can delete your account."}
       </p>
       <Button variant="ghost" size="sm" className="mt-4 border-bad text-bad hover:border-bad hover:bg-bad hover:text-on" disabled={count > 0 || !instances} onClick={() => setOpen(true)}>
         Delete account

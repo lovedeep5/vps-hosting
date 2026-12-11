@@ -1,6 +1,6 @@
 // One function per endpoint. Each returns the same typed promise in mock and real mode.
 // Stores call these; components never do. Going live = fill in the http() side only.
-import { http, mock, USE_MOCKS } from "./client";
+import { getMockBilling, http, mock, setMockBilling, USE_MOCKS } from "./client";
 import { mockAccount, mockActivity, mockEmptyUsage, mockUsage } from "@/mocks/data";
 import * as acct from "@/mocks/account";
 import * as admin from "@/mocks/admin";
@@ -8,17 +8,24 @@ import * as db from "@/mocks/db";
 import type {
   AdminApp,
   AdminInstance,
+  AdminInstanceDetail,
   AdminJob,
+  AdminJobDetail,
   AdminStats,
   AdminUser,
+  AdminUserDetail,
+  AuditEntry,
   PricingConfig,
+  Provider,
   Account,
   AccountSettings,
   AuthStep,
   Session,
   SignUpInput,
   ActivityEvent,
+  AppNotification,
   Backup,
+  BackupSchedule,
   BillingDetails,
   BillingSummary,
   CatalogApp,
@@ -30,6 +37,7 @@ import type {
   Job,
   LogLine,
   OrderOptions,
+  SizeId,
   UsageSummary,
 } from "@/types";
 
@@ -42,22 +50,33 @@ function without<T extends object, K extends keyof T>(o: T, ...keys: K[]): Omit<
   return c;
 }
 
+/** Mock only: when the dev panel says billing is suspended, every live instance shows as paused for payment. */
+function billed(i: Instance): Instance {
+  if (getMockBilling() !== "suspended" || !["running", "stopped"].includes(i.status) || i.activeJob) return i;
+  return { ...i, status: "suspended", suspendedReason: "payment", health: "unknown", downSince: undefined };
+}
+
+/** Current sizes and prices customers can order (admin pricing; mock side). */
+function saleSizes(now: number) {
+  return admin.saleSizes(now);
+}
+
 export const instancesApi = {
   list: (): Promise<Instance[]> =>
-    USE_MOCKS ? mock(({ scenario, now }) => (scenario === "empty" ? [] : db.getDb(now).instances)) : http("/instances"),
+    USE_MOCKS ? mock(({ scenario, now }) => (scenario === "empty" ? [] : db.getDb(now).instances.map(billed))) : http("/instances"),
 
   get: (id: string): Promise<Instance> =>
     USE_MOCKS
       ? mock(({ scenario, now }) => {
           if (scenario === "empty") throw new db.NotFound("That instance does not exist.");
-          return db.findInstance(db.getDb(now), id);
+          return billed(db.findInstance(db.getDb(now), id));
         })
       : http(`/instances/${enc(id)}`),
 
   /** Orders a new instance. In production this goes through checkout first; resolves with the instance in "provisioning". */
   create: (input: CreateInstanceInput): Promise<Instance> =>
     USE_MOCKS
-      ? mock(({ now }) => db.createInstance(db.getDb(now), now, input, admin.getAdminDb(now).pricing))
+      ? mock(({ now }) => db.createInstance(db.getDb(now), now, input, { sizes: saleSizes(now), trialDays: admin.getAdminDb(now).pricing.trialDays }))
       : http("/instances", { method: "POST", body: JSON.stringify(input) }),
 
   /** Deletes the server and its backups. Cannot be undone. */
@@ -72,8 +91,36 @@ export const instancesApi = {
   update: (id: string): Promise<Job> =>
     USE_MOCKS ? mock(({ now }) => db.startUpdate(db.getDb(now), now, id)) : http(`/instances/${enc(id)}/update`, { method: "POST" }),
 
+  /** Stops the app and powers off the server. The server is kept (and billed). Resolves with the job to watch. */
+  stop: (id: string): Promise<Job> =>
+    USE_MOCKS ? mock(({ now }) => db.stopInstance(db.getDb(now), now, id)) : http(`/instances/${enc(id)}/stop`, { method: "POST" }),
+
+  start: (id: string): Promise<Job> =>
+    USE_MOCKS ? mock(({ now }) => db.startInstance(db.getDb(now), now, id)) : http(`/instances/${enc(id)}/start`, { method: "POST" }),
+
+  /** Backs up and moves the app to a server of `size`. The new price applies from the next invoice. */
+  resize: (id: string, size: SizeId): Promise<Job> =>
+    USE_MOCKS
+      ? mock(({ now }) => db.startResize(db.getDb(now), now, id, size, saleSizes(now)))
+      : http(`/instances/${enc(id)}/resize`, { method: "POST", body: JSON.stringify({ size }) }),
+
+  /** Cancels at the end of the paid period (or trial). The server keeps running until then. */
+  cancel: (id: string): Promise<Instance> =>
+    USE_MOCKS ? mock(({ now }) => db.cancelInstance(db.getDb(now), now, id)) : http(`/instances/${enc(id)}/cancel`, { method: "POST" }),
+
+  /** Undoes a cancellation before it takes effect. */
+  resume: (id: string): Promise<Instance> =>
+    USE_MOCKS ? mock(({ now }) => db.resumeInstance(db.getDb(now), id)) : http(`/instances/${enc(id)}/resume`, { method: "POST" }),
+
   metrics: (id: string): Promise<InstanceMetrics> =>
-    USE_MOCKS ? mock(({ now }) => db.metrics(db.getDb(now), id)) : http(`/instances/${enc(id)}/metrics`),
+    USE_MOCKS
+      ? mock(({ now }) => {
+          const m = db.metrics(db.getDb(now), id);
+          // paused for payment: nothing is serving
+          if (billed(db.findInstance(db.getDb(now), id)).status !== "suspended") return m;
+          return { ...m, cpuPercent: 0, memoryUsedGb: 0, requests24h: m.requests24h.map((v, n) => (n === m.requests24h.length - 1 ? 0 : v)) };
+        })
+      : http(`/instances/${enc(id)}/metrics`),
 
   logs: (id: string): Promise<LogLine[]> =>
     USE_MOCKS ? mock(({ now }) => db.logs(db.getDb(now), now, id)) : http(`/instances/${enc(id)}/logs`),
@@ -86,6 +133,23 @@ export const backupsApi = {
   /** Starts a manual backup. Resolves with the job to watch. */
   create: (id: string): Promise<Job> =>
     USE_MOCKS ? mock(({ now }) => db.startBackup(db.getDb(now), now, id)) : http(`/instances/${enc(id)}/backups`, { method: "POST" }),
+
+  /** Short-lived signed link to the backup archive (.tar.gz). */
+  downloadUrl: (id: string, backupId: string): Promise<string> =>
+    USE_MOCKS
+      ? mock(({ now }) => {
+          db.findInstance(db.getDb(now), id);
+          return `#download-${backupId}`;
+        })
+      : http(`/instances/${enc(id)}/backups/${enc(backupId)}/download`),
+
+  schedule: (id: string): Promise<BackupSchedule> =>
+    USE_MOCKS ? mock(({ now }) => db.backupSchedule(db.getDb(now), id)) : http(`/instances/${enc(id)}/backups/schedule`),
+
+  saveSchedule: (id: string, s: BackupSchedule): Promise<BackupSchedule> =>
+    USE_MOCKS
+      ? mock(({ now }) => db.saveBackupSchedule(db.getDb(now), id, s))
+      : http(`/instances/${enc(id)}/backups/schedule`, { method: "PUT", body: JSON.stringify(s) }),
 
   /** Takes a safety backup, then restores `backupId`. Resolves with the job to watch. */
   restore: (id: string, backupId: string): Promise<Job> =>
@@ -126,11 +190,13 @@ export const appsApi = {
       ? mock(({ scenario, now }) => {
           if (scenario === "empty") return [];
           // customers see enabled apps, plus apps still waiting on a license as "not available yet"
-          const { apps, pricing } = admin.getAdminDb(now);
+          const { apps } = admin.getAdminDb(now);
+          const sizes = saleSizes(now);
+          const order = ["small", "medium", "large"];
           return apps
             .filter((a) => a.enabled || a.license.commercialHosting === "pending")
             .map((a) => without(a, "enabled", "installs"))
-            .map((app) => ({ ...app, fromPrice: pricing.sizes.find((s) => s.id === app.minSize)?.price ?? app.fromPrice }));
+            .map((app) => ({ ...app, fromPrice: sizes.find((s) => order.indexOf(s.id) >= order.indexOf(app.minSize))?.price ?? app.fromPrice }));
         })
       : http("/apps"),
 };
@@ -139,13 +205,7 @@ export const orderApi = {
   options: (): Promise<OrderOptions> =>
     USE_MOCKS
       ? mock(({ now }) => {
-          const p = admin.getAdminDb(now).pricing;
-          return {
-            ...db.ORDER_OPTIONS,
-            sizes: p.sizes.filter((s) => s.enabled).map((s) => without(s, "enabled")),
-            regions: p.regions.filter((r) => r.enabled).map((r) => without(r, "enabled")),
-            trialDays: p.trialDays,
-          };
+          return { ...db.ORDER_OPTIONS, sizes: saleSizes(now), regions: admin.openRegions(now), trialDays: admin.getAdminDb(now).pricing.trialDays };
         })
       : http("/order/options"),
 };
@@ -169,12 +229,33 @@ export const billingApi = {
   details: (): Promise<BillingDetails> =>
     USE_MOCKS
       ? mock(({ scenario, now }) =>
-          scenario === "empty" ? { currency: "USD", paymentMethod: null, lines: [], invoices: [] } : db.billingDetails(db.getDb(now), now),
+          scenario === "empty"
+            ? { state: "ok", currency: "USD", paymentMethod: null, lines: [], invoices: [] }
+            : db.billingDetails(db.getDb(now), now, getMockBilling()),
         )
       : http("/billing"),
 
   /** URL of the payment provider's portal (change card, download invoices). */
   portalUrl: (): Promise<string> => (USE_MOCKS ? mock(() => "#") : http("/billing/portal")),
+
+  /** Charges the failed invoice again with the card on file. Paused instances start again when it succeeds. */
+  retryPayment: (): Promise<void> =>
+    USE_MOCKS
+      ? mock(() => {
+          if (getMockBilling() === "ok") throw new Error("Nothing is due.");
+          setMockBilling("ok");
+        })
+      : http("/billing/retry", { method: "POST" }),
+};
+
+export const notificationsApi = {
+  list: (): Promise<AppNotification[]> =>
+    USE_MOCKS ? mock(({ scenario, now }) => (scenario === "empty" ? [] : db.getDb(now).notifications)) : http("/notifications"),
+  /** Marks the given ids read, or all when `ids` is omitted. */
+  markRead: (ids?: string[]): Promise<AppNotification[]> =>
+    USE_MOCKS
+      ? mock(({ now }) => db.markNotificationsRead(db.getDb(now), ids))
+      : http("/notifications/read", { method: "POST", body: JSON.stringify({ ids }) }),
 };
 
 export const activityApi = {
@@ -224,6 +305,9 @@ export const settingsApi = {
   sessions: (): Promise<Session[]> => (USE_MOCKS ? mock(({ now }) => acct.getSessions(now)) : http("/me/sessions")),
   revokeSession: (id: string): Promise<Session[]> =>
     USE_MOCKS ? mock(({ now }) => acct.revokeSession(now, id)) : http(`/me/sessions/${enc(id)}`, { method: "DELETE" }),
+  /** Starts a full export (account data, invoices, latest backup of every instance). A download link is emailed when ready. */
+  requestExport: (): Promise<{ email: string }> =>
+    USE_MOCKS ? mock(() => ({ email: acct.getSettings().email })) : http("/me/export", { method: "POST" }),
   revokeOthers: (): Promise<Session[]> => (USE_MOCKS ? mock(({ now }) => acct.revokeOthers(now)) : http("/me/sessions", { method: "DELETE" })),
   /** Deletes the account. Fails while instances exist. */
   deleteAccount: (): Promise<void> =>
@@ -260,6 +344,31 @@ export const adminApi = {
       ? mock(({ now }) => admin.setAppEnabled(now, id, enabled))
       : http(`/admin/apps/${enc(id)}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
   pricing: (): Promise<PricingConfig> => (USE_MOCKS ? mock(({ now }) => admin.getAdminDb(now).pricing) : http("/admin/pricing")),
+  user: (id: string): Promise<AdminUserDetail> => (USE_MOCKS ? mock(({ now }) => admin.userDetail(now, id)) : http(`/admin/users/${enc(id)}`)),
+  /** Records the start of a read-only "view as" session in the audit log. */
+  viewAs: (id: string): Promise<void> =>
+    USE_MOCKS ? mock(({ now }) => admin.logViewAs(now, id)) : http(`/admin/users/${enc(id)}/view-as`, { method: "POST" }),
+  instance: (id: string): Promise<AdminInstanceDetail> =>
+    USE_MOCKS ? mock(({ now }) => admin.instanceDetail(now, id)) : http(`/admin/instances/${enc(id)}`),
+  setInstanceSuspended: (id: string, suspended: boolean): Promise<AdminInstanceDetail> =>
+    USE_MOCKS
+      ? mock(({ now }) => admin.setInstanceSuspended(now, id, suspended))
+      : http(`/admin/instances/${enc(id)}/${suspended ? "suspend" : "unsuspend"}`, { method: "POST" }),
+  /** Hard reboot through the provider API (when the agent is unreachable). */
+  rebootServer: (id: string): Promise<AdminInstanceDetail> =>
+    USE_MOCKS ? mock(({ now }) => admin.rebootServer(now, id)) : http(`/admin/instances/${enc(id)}/reboot`, { method: "POST" }),
+  job: (id: string): Promise<AdminJobDetail> => (USE_MOCKS ? mock(({ now }) => admin.jobDetail(now, id)) : http(`/admin/jobs/${enc(id)}`)),
+  audit: (): Promise<AuditEntry[]> =>
+    USE_MOCKS ? mock(({ scenario, now }) => (scenario === "empty" ? [] : admin.getAdminDb(now).audit)) : http("/admin/audit"),
+  providers: (): Promise<Provider[]> => (USE_MOCKS ? mock(({ now }) => admin.getAdminDb(now).providers) : http("/admin/providers")),
+  setRegionEnabled: (providerId: string, code: string, enabled: boolean): Promise<Provider[]> =>
+    USE_MOCKS
+      ? mock(({ now }) => admin.setRegionEnabled(now, providerId, code, enabled))
+      : http(`/admin/providers/${enc(providerId)}/regions/${enc(code)}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
+  setProviderPaused: (providerId: string, paused: boolean): Promise<Provider[]> =>
+    USE_MOCKS
+      ? mock(({ now }) => admin.setProviderPaused(now, providerId, paused))
+      : http(`/admin/providers/${enc(providerId)}`, { method: "PATCH", body: JSON.stringify({ paused }) }),
   savePricing: (p: PricingConfig): Promise<PricingConfig> =>
     USE_MOCKS ? mock(({ now }) => admin.savePricing(now, p)) : http("/admin/pricing", { method: "PUT", body: JSON.stringify(p) }),
 };

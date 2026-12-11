@@ -1,7 +1,9 @@
 "use client";
 
 import { RefreshCw } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
+import { ADMIN } from "@/components/console/nav";
 import { PageTitle } from "@/components/console/parts";
 import { StatusTag, type Tone } from "@/components/dashboard/status";
 import { LoadError } from "@/components/shell/load-error";
@@ -101,7 +103,9 @@ export function AdminJobs() {
                 return (
                   <tr key={j.id} className="align-top hover:bg-raised">
                     <td className={td}>
-                      <span className="block font-semibold">{j.kind}</span>
+                      <Link href={`${ADMIN}/jobs/${j.id}`} className="block font-semibold hover:underline">
+                        {j.kind}
+                      </Link>
                       <span className="block font-mono text-xs text-dim">{j.id}</span>
                     </td>
                     <td className={td}>

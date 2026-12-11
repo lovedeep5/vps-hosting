@@ -1,6 +1,26 @@
 // Mock data for the admin area. Seeded PRNG so lists stay the same on every load. Only api/ may import this.
-import type { AdminApp, AdminInstance, AdminJob, AdminJobKind, AdminStats, AdminUser, PricingConfig } from "@/types";
-import { mockCatalog } from "./data";
+import type {
+  AdminApp,
+  AdminInstance,
+  AdminInstanceDetail,
+  AdminInvoice,
+  AdminJob,
+  AdminJobDetail,
+  AdminJobKind,
+  AdminStats,
+  AdminUser,
+  AdminUserDetail,
+  AuditEntry,
+  PriceChange,
+  PricingConfig,
+  PricingTier,
+  Provider,
+  Region,
+  Size,
+  StepState,
+} from "@/types";
+import { tierPrice } from "@/lib/pricing";
+import { mockAccount, mockCatalog } from "./data";
 import { REGIONS, SIZES } from "./db";
 
 const min = 60_000;
@@ -78,6 +98,9 @@ interface AdminDb {
   jobs: AdminJob[];
   apps: AdminApp[];
   pricing: PricingConfig;
+  providers: Provider[];
+  audit: AuditEntry[];
+  seq: number;
 }
 let adb: AdminDb | null = null;
 
@@ -154,7 +177,9 @@ function seed(now: number): AdminDb {
       id: `job_a${9000 - n}`,
       kind,
       status,
+      instanceId: kind === "billing-sync" ? undefined : inst.id,
       instanceName: kind === "billing-sync" ? undefined : inst.name,
+      ownerId: inst.ownerId,
       ownerEmail: inst.ownerEmail,
       attempts,
       maxAttempts: 3,
@@ -170,13 +195,227 @@ function seed(now: number): AdminDb {
     installs: instances.filter((i) => i.appId === a.id).length,
   }));
 
-  const pricing: PricingConfig = {
-    currency: "USD",
-    sizes: SIZES.map((s) => ({ ...s, enabled: true })),
-    regions: REGIONS.map((r) => ({ ...r, enabled: true })),
-    trialDays: 7,
-  };
-  return { users, instances, jobs, apps, pricing };
+  const providers = seedProviders(now, instances.length);
+  const pricing = seedPricing(now);
+  const audit = seedAudit(now, r, users, instances);
+  return { users, instances, jobs, apps, pricing, providers, audit, seq: 1 };
+}
+
+// ---- providers and pricing --------------------------------------------------------
+
+const HZ_EU: Record<string, [string, number]> = { small: ["CX22", 455], medium: ["CX32", 830], large: ["CX42", 1599] };
+const HZ_US: Record<string, [string, number]> = { small: ["CPX11", 520], medium: ["CPX21", 949], large: ["CPX31", 1799] };
+
+function seedProviders(now: number, servers: number): Provider[] {
+  const iso = new Date(now - 40_000).toISOString();
+  const off = (list: Region[]) => list.map((x) => ({ ...x, enabled: false }));
+  return [
+    {
+      id: "hetzner",
+      name: "Hetzner",
+      status: "live",
+      api: "ok",
+      checkedAt: iso,
+      servers,
+      serverLimit: 100,
+      regions: REGIONS.map((x) => ({ ...x, enabled: true })),
+      serverTypes: [
+        { sku: "CX22", cpu: 2, memoryGb: 4, diskGb: 40, cost: 455 },
+        { sku: "CX32", cpu: 4, memoryGb: 8, diskGb: 80, cost: 830 },
+        { sku: "CX42", cpu: 8, memoryGb: 16, diskGb: 160, cost: 1599 },
+        { sku: "CPX11", cpu: 2, memoryGb: 2, diskGb: 40, cost: 520 },
+        { sku: "CPX21", cpu: 3, memoryGb: 4, diskGb: 80, cost: 949 },
+        { sku: "CPX31", cpu: 4, memoryGb: 8, diskGb: 160, cost: 1799 },
+      ],
+    },
+    {
+      id: "digitalocean",
+      name: "DigitalOcean",
+      status: "planned",
+      api: "n/a",
+      servers: 0,
+      serverLimit: 0,
+      regions: off([
+        { code: "do-blr1", name: "India", city: "Bengaluru" },
+        { code: "do-fra1", name: "Germany", city: "Frankfurt" },
+        { code: "do-nyc3", name: "US East", city: "New York" },
+        { code: "do-sgp1", name: "Singapore", city: "Singapore" },
+      ]),
+      serverTypes: [
+        { sku: "s-1vcpu-2gb", cpu: 1, memoryGb: 2, diskGb: 50, cost: 1200 },
+        { sku: "s-2vcpu-4gb", cpu: 2, memoryGb: 4, diskGb: 80, cost: 2400 },
+        { sku: "s-4vcpu-8gb", cpu: 4, memoryGb: 8, diskGb: 160, cost: 4800 },
+      ],
+    },
+    {
+      id: "interserver",
+      name: "InterServer",
+      status: "planned",
+      api: "n/a",
+      servers: 0,
+      serverLimit: 0,
+      regions: off([
+        { code: "is-nj", name: "US East", city: "Secaucus" },
+        { code: "is-la", name: "US West", city: "Los Angeles" },
+      ]),
+      serverTypes: [],
+    },
+    {
+      id: "lightsail",
+      name: "AWS Lightsail",
+      status: "planned",
+      api: "n/a",
+      servers: 0,
+      serverLimit: 0,
+      regions: off([
+        { code: "ls-aps1", name: "India", city: "Mumbai" },
+        { code: "ls-euc1", name: "Germany", city: "Frankfurt" },
+        { code: "ls-use1", name: "US East", city: "Virginia" },
+      ]),
+      serverTypes: [
+        { sku: "small_3_0", cpu: 2, memoryGb: 2, diskGb: 60, cost: 1200 },
+        { sku: "medium_3_0", cpu: 2, memoryGb: 4, diskGb: 80, cost: 2400 },
+      ],
+    },
+  ];
+}
+
+function seedPricing(now: number): PricingConfig {
+  const tiers: PricingTier[] = SIZES.map((sz) => ({
+    id: sz.id,
+    name: sz.name,
+    cpu: sz.cpu,
+    memoryGb: sz.memoryGb,
+    diskGb: sz.diskGb,
+    enabled: true,
+    markup: { hetzner: 33 },
+    mappings: REGIONS.map((rg) => {
+      const [sku, cost] = (rg.code.startsWith("de") || rg.code.startsWith("fi") ? HZ_EU : HZ_US)[sz.id];
+      return { region: rg.code, providerId: "hetzner", sku, cost };
+    }),
+  }));
+  const at = (days: number) => new Date(now - days * day).toISOString();
+  const history: PriceChange[] = [
+    { id: "pc_3", at: at(41), by: mockAccount.name, tier: "large", from: 2200, to: 2400, note: "Hetzner raised CPX31 prices" },
+    { id: "pc_2", at: at(41), by: mockAccount.name, tier: "medium", from: 1200, to: 1300, note: "Hetzner raised CPX21 prices" },
+    { id: "pc_1", at: at(160), by: mockAccount.name, tier: "small", from: 600, to: 700, note: "Launch pricing ended" },
+  ];
+  return { currency: "USD", tiers, trialDays: 7, history };
+}
+
+/** Sizes customers can order right now, with computed prices. */
+export function saleSizes(now: number): Size[] {
+  const d = getAdminDb(now);
+  return d.pricing.tiers
+    .filter((t) => t.enabled)
+    .map((t) => ({
+      id: t.id,
+      name: t.name,
+      cpu: t.cpu,
+      memoryGb: t.memoryGb,
+      diskGb: t.diskGb,
+      price: tierPrice(t, d.providers),
+      currency: d.pricing.currency,
+    }))
+    .filter((s) => s.price > 0);
+}
+
+/** Regions customers can pick: enabled regions of live providers. */
+export function openRegions(now: number): Region[] {
+  const seen = new Set<string>();
+  const out: Region[] = [];
+  for (const p of getAdminDb(now).providers)
+    if (p.status === "live")
+      for (const rg of p.regions)
+        if (rg.enabled && !seen.has(rg.code)) {
+          seen.add(rg.code);
+          out.push({ code: rg.code, name: rg.name, city: rg.city });
+        }
+  return out;
+}
+
+// ---- audit log --------------------------------------------------------------------
+
+function seedAudit(now: number, r: () => number, users: AdminUser[], instances: AdminInstance[]): AuditEntry[] {
+  const pick = <T>(xs: T[]) => xs[Math.floor(r() * xs.length)];
+  const staff = { kind: "staff" as const, name: mockAccount.name, email: mockAccount.email };
+  const system = { kind: "system" as const, name: "System" };
+  const ip = () => `${Math.floor(r() * 200) + 20}.${Math.floor(r() * 250)}.${Math.floor(r() * 250)}.${Math.floor(r() * 250)}`;
+  const out: AuditEntry[] = [];
+  for (let n = 0; n < 90; n++) {
+    const i = pick(instances);
+    const u = users.find((x) => x.id === i.ownerId)!;
+    const by = { kind: "user" as const, name: u.name, email: u.email };
+    const inst = { type: "instance" as const, id: i.id, label: i.name };
+    const at = new Date(now - n * 3.7 * hour - Math.floor(r() * hour)).toISOString();
+    const roll = r();
+    const e: Omit<AuditEntry, "id" | "at"> =
+      roll < 0.16
+        ? { actor: by, action: "instance.backup", target: inst, detail: "Manual backup", ip: ip() }
+        : roll < 0.28
+          ? { actor: by, action: "instance.update", target: inst, detail: `${i.appName} to ${i.appVersion}`, ip: ip() }
+          : roll < 0.38
+            ? { actor: by, action: "env.update", target: inst, detail: "2 variables changed, app restarted", ip: ip() }
+            : roll < 0.46
+              ? { actor: by, action: "domain.add", target: inst, detail: `shop.example.com`, ip: ip() }
+              : roll < 0.54
+                ? { actor: by, action: "instance.restore", target: inst, detail: "Backup from 3 days ago", ip: ip() }
+                : roll < 0.62
+                  ? {
+                      actor: by,
+                      action: "session.sign_in",
+                      target: { type: "account", id: u.id, label: u.email },
+                      detail: "Email and password, two-step",
+                      ip: ip(),
+                    }
+                  : roll < 0.7
+                    ? { actor: system, action: "backup.nightly", target: inst, detail: "Automatic backup finished" }
+                    : roll < 0.76
+                      ? {
+                          actor: system,
+                          action: "billing.payment_failed",
+                          target: { type: "account", id: u.id, label: u.email },
+                          detail: "Card declined; retry in 3 days",
+                        }
+                      : roll < 0.82
+                        ? { actor: by, action: "instance.create", target: inst, detail: `${i.appName}, ${i.size}, ${i.region}`, ip: ip() }
+                        : roll < 0.87
+                          ? {
+                              actor: staff,
+                              action: "job.retry",
+                              target: { type: "job", id: `job_a${8900 + n}`, label: `provision ${i.name}` },
+                              ip: "49.36.12.7",
+                            }
+                          : roll < 0.92
+                            ? {
+                                actor: staff,
+                                action: "user.view_as",
+                                target: { type: "user", id: u.id, label: u.email },
+                                detail: "Support ticket #4821, read-only",
+                                ip: "49.36.12.7",
+                              }
+                            : roll < 0.96
+                              ? { actor: system, action: "instance.suspend", target: inst, detail: "Payment overdue 7 days" }
+                              : {
+                                  actor: staff,
+                                  action: "app.disable",
+                                  target: { type: "app", id: "metabase", label: "Metabase" },
+                                  detail: "Template needs a fix for 0.51",
+                                  ip: "49.36.12.7",
+                                };
+    out.push({ id: `au_${1000 - n}`, at, ...e });
+  }
+  return out;
+}
+
+function log(d: AdminDb, now: number, e: Omit<AuditEntry, "id" | "at" | "actor"> & { actor?: AuditEntry["actor"] }) {
+  d.audit.unshift({
+    id: `au_n${d.seq++}`,
+    at: new Date(now).toISOString(),
+    actor: e.actor ?? { kind: "staff", name: mockAccount.name, email: mockAccount.email },
+    ip: "49.36.12.7",
+    ...e,
+  } as AuditEntry);
 }
 
 export function getAdminDb(now: number) {
@@ -237,6 +476,7 @@ export function setUserStatus(now: number, id: string, suspended: boolean): Admi
   if (!u) throw new Error("User not found.");
   u.status = suspended ? "suspended" : "active";
   for (const i of d.instances) if (i.ownerId === id) i.status = suspended ? "suspended" : "running";
+  log(d, now, { action: suspended ? "user.suspend" : "user.unsuspend", target: { type: "user", id: u.id, label: u.email } });
   return d.users;
 }
 
@@ -257,6 +497,7 @@ export function retryJob(now: number, id: string): AdminJob[] {
     ...d.jobs,
   ];
   j.error = `${j.error} (retried)`;
+  log(d, now, { action: "job.retry", target: { type: "job", id: j.id, label: `${j.kind} ${j.instanceName ?? ""}`.trim() } });
   return d.jobs;
 }
 
@@ -265,6 +506,7 @@ export function cancelJob(now: number, id: string): AdminJob[] {
   const j = d.jobs.find((x) => x.id === id);
   if (!j || j.status !== "queued") throw new Error("Only queued jobs can be cancelled.");
   d.jobs = d.jobs.filter((x) => x.id !== id);
+  log(d, now, { action: "job.cancel", target: { type: "job", id: j.id, label: `${j.kind} ${j.instanceName ?? ""}`.trim() } });
   return d.jobs;
 }
 
@@ -274,14 +516,203 @@ export function setAppEnabled(now: number, id: string, enabled: boolean): AdminA
   if (!a) throw new Error("App not found.");
   if (enabled && a.license.commercialHosting !== "yes") throw new Error(`${a.name} cannot be enabled until its license allows hosting.`);
   a.enabled = enabled;
+  log(d, now, { action: enabled ? "app.enable" : "app.disable", target: { type: "app", id: a.id, label: a.name } });
   return d.apps;
 }
 
 export function savePricing(now: number, p: PricingConfig): PricingConfig {
-  if (p.sizes.some((s) => !Number.isInteger(s.price) || s.price < 100)) throw new Error("Every price must be at least $1.");
-  if (!p.sizes.some((s) => s.enabled)) throw new Error("Keep at least one size on sale.");
-  if (!p.regions.some((r) => r.enabled)) throw new Error("Keep at least one region open.");
-  if (p.trialDays < 0 || p.trialDays > 30) throw new Error("Trial must be 0 to 30 days.");
-  getAdminDb(now).pricing = structuredClone(p);
-  return getAdminDb(now).pricing;
+  const d = getAdminDb(now);
+  for (const t of p.tiers)
+    for (const [k, v] of Object.entries(t.markup)) if (!Number.isFinite(v) || v < 0 || v > 300) throw new Error(`${t.name}: markup for ${k} must be 0-300%.`);
+  if (!p.tiers.some((t) => t.enabled)) throw new Error("Keep at least one size on sale.");
+  if (!Number.isInteger(p.trialDays) || p.trialDays < 0 || p.trialDays > 30) throw new Error("Trial must be 0 to 30 days.");
+  const changes: PriceChange[] = [];
+  for (const t of p.tiers) {
+    const was = d.pricing.tiers.find((x) => x.id === t.id)!;
+    const from = tierPrice(was, d.providers);
+    const to = tierPrice(t, d.providers);
+    if (from !== to) changes.push({ id: `pc_n${d.seq++}`, at: new Date(now).toISOString(), by: mockAccount.name, tier: t.id, from, to });
+  }
+  d.pricing = { ...structuredClone(p), history: [...changes, ...d.pricing.history] };
+  log(d, now, {
+    action: "pricing.update",
+    target: { type: "pricing", id: "pricing", label: "Pricing" },
+    detail: changes.length ? changes.map((c) => `${c.tier} ${c.from / 100} to ${c.to / 100}`).join(", ") : "Markup or trial changed",
+  });
+  return d.pricing;
+}
+
+export function setRegionEnabled(now: number, providerId: string, code: string, enabled: boolean): Provider[] {
+  const d = getAdminDb(now);
+  const p = d.providers.find((x) => x.id === providerId);
+  const rg = p?.regions.find((x) => x.code === code);
+  if (!p || !rg) throw new Error("Region not found.");
+  if (p.status === "planned") throw new Error(`${p.name} is not integrated yet.`);
+  if (!enabled && openRegions(now).length === 1 && rg.enabled) throw new Error("Keep at least one region open for new orders.");
+  rg.enabled = enabled;
+  log(d, now, {
+    action: enabled ? "region.open" : "region.close",
+    target: { type: "provider", id: p.id, label: `${p.name} ${rg.name}` },
+    detail: "New orders only; running servers stay",
+  });
+  return d.providers;
+}
+
+export function setProviderPaused(now: number, providerId: string, paused: boolean): Provider[] {
+  const d = getAdminDb(now);
+  const p = d.providers.find((x) => x.id === providerId);
+  if (!p || p.status === "planned") throw new Error("Only an integrated provider can be paused.");
+  if (paused && d.providers.filter((x) => x.status === "live").length === 1)
+    throw new Error("This is the only live provider. Pausing it stops all new orders; close regions instead.");
+  p.status = paused ? "paused" : "live";
+  log(d, now, { action: paused ? "provider.pause" : "provider.resume", target: { type: "provider", id: p.id, label: p.name } });
+  return d.providers;
+}
+
+// ---- detail views ------------------------------------------------------------------
+
+function invoicesFor(u: AdminUser, now: number): AdminInvoice[] {
+  if (!u.mrr) return [];
+  const months = Math.min(6, Math.max(1, Math.floor((now - Date.parse(u.createdAt)) / (30 * day))));
+  return Array.from({ length: months }, (_, n) => {
+    const dt = new Date(now);
+    dt.setMonth(dt.getMonth() - n, 1);
+    const status: AdminInvoice["status"] = n === 0 && u.status === "past_due" ? "failed" : n === 0 && u.status === "suspended" ? "failed" : "paid";
+    return {
+      id: `in_${u.id}_${n}`,
+      number: `INV-${u.id.slice(4)}-${String(months - n).padStart(2, "0")}`,
+      issuedAt: dt.toISOString().slice(0, 10),
+      amount: u.mrr,
+      status,
+    };
+  });
+}
+
+export function userDetail(now: number, id: string): AdminUserDetail {
+  const d = getAdminDb(now);
+  const user = d.users.find((x) => x.id === id);
+  if (!user) throw new NotFoundError("That user does not exist.");
+  const instances = d.instances.filter((i) => i.ownerId === id);
+  const ids = new Set([id, ...instances.map((i) => i.id)]);
+  return {
+    user,
+    instances,
+    invoices: invoicesFor(user, now),
+    audit: d.audit.filter((a) => ids.has(a.target.id) || a.actor.email === user.email).slice(0, 30),
+    sessions: [
+      { device: "macOS, Safari", location: `${user.country}`, lastActiveAt: user.lastSeenAt },
+      { device: "iPhone, Safari", location: `${user.country}`, lastActiveAt: new Date(Date.parse(user.lastSeenAt) - 2 * day).toISOString() },
+    ],
+  };
+}
+
+export function instanceDetail(now: number, id: string): AdminInstanceDetail {
+  const d = getAdminDb(now);
+  const instance = d.instances.find((x) => x.id === id);
+  if (!instance) throw new NotFoundError("That instance does not exist.");
+  const owner = d.users.find((u) => u.id === instance.ownerId)!;
+  const tier = d.pricing.tiers.find((t) => t.id === instance.size);
+  const m = tier?.mappings.find((x) => x.region === instance.region);
+  const prov = d.providers.find((p) => p.id === (m?.providerId ?? "hetzner"))!;
+  const night = (n: number) => {
+    const x = new Date(now);
+    x.setHours(3, 0, 0, 0);
+    if (x.getTime() > now) x.setDate(x.getDate() - 1);
+    x.setDate(x.getDate() - n);
+    return x.toISOString();
+  };
+  return {
+    instance,
+    owner,
+    provider: { id: prov.id, name: prov.name, sku: m?.sku ?? "?", cost: m?.cost ?? 0 },
+    jobs: d.jobs.filter((j) => j.instanceId === id),
+    audit: d.audit.filter((a) => a.target.id === id).slice(0, 30),
+    backups:
+      instance.status === "running" || instance.status === "suspended"
+        ? Array.from({ length: 7 }, (_, n) => ({ at: night(n), sizeMb: 180 - n * 3, kind: "automatic" }))
+        : [],
+  };
+}
+
+const STEPS: Record<AdminJobKind, string[]> = {
+  provision: ["Create server", "Wait for cloud-init", "Agent registers", "Create DNS record", "Deploy template", "Issue certificate", "Health check"],
+  update: ["Back up", "Pull image", "Recreate containers", "Health check"],
+  backup: ["Dump database", "Archive volumes", "Upload to storage", "Prune old backups"],
+  restore: ["Safety backup", "Download archive", "Verify checksum", "Restore volumes", "Health check"],
+  dns: ["Create record", "Wait for propagation"],
+  delete: ["Final backup", "Delete server", "Remove DNS record"],
+  "billing-sync": ["Fetch Stripe events", "Apply to subscriptions"],
+};
+
+export function jobDetail(now: number, id: string): AdminJobDetail {
+  const d = getAdminDb(now);
+  const job = d.jobs.find((x) => x.id === id);
+  if (!job) throw new NotFoundError("That job does not exist.");
+  const labels = STEPS[job.kind];
+  // the step each kind's mock error belongs to (see ERRORS)
+  const FAIL_STEP: Record<AdminJobKind, number> = { provision: 0, update: 3, backup: 2, restore: 2, dns: 0, delete: 1, "billing-sync": 1 };
+  const failAt = job.status === "failed" ? FAIL_STEP[job.kind] : -1;
+  const runAt = job.status === "running" ? Math.floor(labels.length / 2) : -1;
+  const steps = labels.map((label, n) => {
+    let state: StepState = "done";
+    if (job.status === "queued") state = "pending";
+    else if (failAt >= 0) state = n < failAt ? "done" : n === failAt ? "failed" : "pending";
+    else if (runAt >= 0) state = n < runAt ? "done" : n === runAt ? "running" : "pending";
+    return { label, state, ms: state === "done" ? 800 + ((n * 7919) % 9000) : undefined };
+  });
+  const t0 = Date.parse(job.createdAt);
+  const attempts = Array.from({ length: job.attempts }, (_, n) => ({
+    n: n + 1,
+    at: new Date(t0 + n * 2 ** n * 30_000).toISOString(),
+    durationMs: job.durationMs,
+    error: job.status === "failed" || n < job.attempts - 1 ? (job.error?.replace(" (retried)", "") ?? ERRORS[job.kind]) : undefined,
+  }));
+  const payload: Record<string, unknown> = {
+    jobId: job.id,
+    kind: job.kind,
+    instanceId: job.instanceId ?? null,
+    ownerId: job.ownerId ?? null,
+    idempotencyKey: `${job.kind}:${job.instanceId ?? "account"}:${t0}`,
+    maxAttempts: job.maxAttempts,
+    backoff: { type: "exponential", delayMs: 30000 },
+  };
+  const ts = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { hour12: false });
+  const log = steps.flatMap((st, n) =>
+    st.state === "pending"
+      ? []
+      : [
+          `${ts(t0 + n * 4000)} ${st.state === "failed" ? "ERROR" : "INFO "} ${st.label}${st.state === "failed" ? `: ${job.error?.replace(" (retried)", "")}` : st.state === "running" ? " ..." : " ok"}`,
+        ],
+  );
+  return { job, steps, attempts, payload, log };
+}
+
+export function setInstanceSuspended(now: number, id: string, suspended: boolean): AdminInstanceDetail {
+  const d = getAdminDb(now);
+  const i = d.instances.find((x) => x.id === id);
+  if (!i) throw new NotFoundError("That instance does not exist.");
+  i.status = suspended ? "suspended" : "running";
+  i.health = suspended ? "unknown" : "healthy";
+  log(d, now, { action: suspended ? "instance.suspend" : "instance.unsuspend", target: { type: "instance", id: i.id, label: i.name } });
+  return instanceDetail(now, id);
+}
+
+export function rebootServer(now: number, id: string): AdminInstanceDetail {
+  const d = getAdminDb(now);
+  const i = d.instances.find((x) => x.id === id);
+  if (!i) throw new NotFoundError("That instance does not exist.");
+  i.agentSeenAt = new Date(now).toISOString();
+  log(d, now, { action: "server.reboot", target: { type: "instance", id: i.id, label: i.name }, detail: `${i.serverId} via provider API` });
+  return instanceDetail(now, id);
+}
+
+export function logViewAs(now: number, id: string) {
+  const d = getAdminDb(now);
+  const u = d.users.find((x) => x.id === id);
+  if (!u) throw new NotFoundError("That user does not exist.");
+  log(d, now, { action: "user.view_as", target: { type: "user", id: u.id, label: u.email }, detail: "Read-only session started" });
+}
+
+export class NotFoundError extends Error {
+  status = 404;
 }

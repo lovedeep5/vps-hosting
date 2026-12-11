@@ -115,7 +115,7 @@ export function AdminOverview() {
             <ul className="border-t border-line">
               {failed.map((j) => (
                 <li key={j.id} className="border-b border-line py-2.5">
-                  <Link href={`${ADMIN}/jobs`} className="block hover:text-paper">
+                  <Link href={`${ADMIN}/jobs/${j.id}`} className="block hover:text-paper">
                     <span className="flex justify-between gap-3 text-sm">
                       <span className="font-semibold">
                         {j.kind} {j.instanceName && <span className="font-normal text-dim">· {j.instanceName}</span>}

@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
+import { ADMIN } from "@/components/console/nav";
 import { PageTitle } from "@/components/console/parts";
 import { StatusTag, type Tone } from "@/components/dashboard/status";
 import { LoadError } from "@/components/shell/load-error";
@@ -8,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { duration, longDate, money } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
-import { errText, toast, useAdminUsers } from "@/stores";
+import { adminActions, errText, toast, useAdminUsers } from "@/stores";
 import type { AdminUser } from "@/types";
 import { EmptyRow, FilterTabs, SearchBox, SkeletonRows, TableCard, td, th } from "./ui";
 
@@ -92,7 +94,9 @@ export function AdminUsers() {
                 return (
                   <tr key={u.id} className="hover:bg-raised">
                     <td className={td}>
-                      <span className="block font-semibold">{u.name}</span>
+                      <Link href={`${ADMIN}/users/${u.id}`} className="block font-semibold hover:underline">
+                        {u.name}
+                      </Link>
                       <span className="block text-xs text-dim">{u.email}</span>
                     </td>
                     <td className={td}>{u.country}</td>
@@ -105,7 +109,16 @@ export function AdminUsers() {
                     </td>
                     <td className={`${td} pr-0 text-right`}>
                       <span className="inline-flex gap-2">
-                        <Button variant="ghost" size="sm" onClick={() => toast(`Viewing as ${u.email} comes with the backend (read-only, logged).`, "info")}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() =>
+                            adminActions.viewAs(u.id).then(
+                              () => toast(`Read-only view as ${u.email} starts here once auth is live. Logged in the audit log.`, "info"),
+                              (e) => toast(errText(e), "bad"),
+                            )
+                          }
+                        >
                           View as
                         </Button>
                         <Button

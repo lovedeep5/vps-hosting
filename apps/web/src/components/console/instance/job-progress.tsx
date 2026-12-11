@@ -13,12 +13,18 @@ const TITLE: Record<JobKind, (i: Instance) => string> = {
   update: (i) => `Updating ${i.appName}`,
   restore: () => "Restoring a backup",
   backup: () => "Backing up",
+  resize: (i) => `Resizing ${i.name}`,
+  stop: (i) => `Stopping ${i.name}`,
+  start: (i) => `Starting ${i.name}`,
 };
 const NOTE: Record<JobKind, string> = {
   provision: "About five minutes. You can leave this page; we email you when it is ready.",
   update: "A backup is taken first. If the health check fails, the old version comes back automatically.",
   restore: "A backup of the current state is taken first, so you can undo this.",
   backup: "Your app keeps running while the backup is taken.",
+  resize: "A backup is taken first. Your app is offline for about a minute while traffic moves to the new server.",
+  stop: "The server is kept with all its data. Start it again any time.",
+  start: "Usually under a minute.",
 };
 
 /** Live steps of the instance's running job. Starts watching the job when shown. */

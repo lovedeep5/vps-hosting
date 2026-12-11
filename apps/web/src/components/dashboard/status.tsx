@@ -6,6 +6,9 @@ export type Tone = "ok" | "warn" | "bad" | "info";
 
 /** What a row shows and which action it offers. Single source of truth for instance status UI. */
 export function describe(i: Instance, now: number | null): { tone: Tone; text: string; pulse?: boolean; attention: boolean } {
+  const busy = { resize: "Resizing", stop: "Stopping", start: "Starting" } as const;
+  const k = i.activeJob?.kind;
+  if (k === "resize" || k === "stop" || k === "start") return { tone: "info", text: busy[k], pulse: true, attention: false };
   switch (i.status) {
     case "ordered":
     case "provisioning":
@@ -16,7 +19,9 @@ export function describe(i: Instance, now: number | null): { tone: Tone; text: s
     case "failed":
       return { tone: "bad", text: "Failed", attention: true };
     case "suspended":
-      return { tone: "warn", text: "Suspended", attention: true };
+      return { tone: "bad", text: i.suspendedReason === "payment" ? "Paused, unpaid" : "Suspended", attention: true };
+    case "stopped":
+      return { tone: "info", text: "Stopped", attention: false };
     case "deleted":
       return { tone: "info", text: "Deleted", attention: false };
   }

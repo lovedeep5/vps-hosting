@@ -3,7 +3,9 @@ import {
   BarChart3,
   Boxes,
   CreditCard,
+  Globe2,
   LayoutGrid,
+  ScrollText,
   ListChecks,
   Server,
   Settings,
@@ -80,6 +82,8 @@ export const AREAS: Record<Area, AreaConfig> = {
         items: [
           { href: `${ADMIN}/catalog`, label: "Catalog", icon: Boxes, match: under(`${ADMIN}/catalog`) },
           { href: `${ADMIN}/pricing`, label: "Pricing", icon: Tags, match: under(`${ADMIN}/pricing`) },
+          { href: `${ADMIN}/providers`, label: "Providers", icon: Globe2, match: under(`${ADMIN}/providers`) },
+          { href: `${ADMIN}/audit`, label: "Audit log", icon: ScrollText, match: under(`${ADMIN}/audit`) },
         ],
       },
       {

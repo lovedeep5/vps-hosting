@@ -2,8 +2,11 @@
 // actions stick (create an instance, back up, update, add a domain...). Only api/ may import this.
 // Long-running work is modelled as jobs whose steps advance with time; `tick()` applies the effects.
 import type {
+  AppNotification,
   Backup,
+  BackupSchedule,
   BillingDetails,
+  BillingState,
   CreateInstanceInput,
   Domain,
   EnvVar,
@@ -15,6 +18,7 @@ import type {
   OrderOptions,
   Region,
   Size,
+  SizeId,
 } from "@/types";
 import { mockCatalog } from "./data";
 
@@ -74,6 +78,26 @@ function jobPlan(kind: JobKind, appName: string, extra?: string): [string, numbe
         ["Copying volumes", 2500],
         ["Uploading to backup storage", 2000],
       ];
+    case "resize":
+      return [
+        ["Backing up", 3000],
+        [`Creating a ${extra ?? "new"} server`, 5000],
+        ["Copying your data", 5000],
+        ["Switching traffic", 2000],
+        ["Health check", 2000],
+        ["Removing the old server", 1500],
+      ];
+    case "stop":
+      return [
+        ["Stopping the app", 2000],
+        ["Powering off the server", 1500],
+      ];
+    case "start":
+      return [
+        ["Powering on the server", 3000],
+        ["Starting the app", 2500],
+        ["Health check", 1500],
+      ];
   }
 }
 
@@ -83,7 +107,7 @@ interface JobRecord {
   startedMs: number;
   applied: boolean;
   /** what to do when the job finishes */
-  meta?: { backupId?: string; toVersion?: string };
+  meta?: { backupId?: string; toVersion?: string; toSize?: SizeId; price?: number };
 }
 
 // ---- state ------------------------------------------------------------------
@@ -95,7 +119,9 @@ interface Db {
   env: Record<string, EnvVar[]>;
   domains: Record<string, Domain[]>;
   jobs: Record<string, JobRecord>;
-  billing: BillingDetails;
+  billing: Omit<BillingDetails, "state" | "pastDue">;
+  schedules: Record<string, BackupSchedule>;
+  notifications: AppNotification[];
 }
 
 let db: Db | null = null;
@@ -230,7 +256,7 @@ function seed(now: number): Db {
     d.setMonth(d.getMonth() - n, 1);
     return ymd(d);
   };
-  const billing: BillingDetails = {
+  const billing: Db["billing"] = {
     currency: "USD",
     paymentMethod: { brand: "Visa", last4: "4242", expMonth: 8, expYear: 2028 },
     lines: [],
@@ -245,7 +271,15 @@ function seed(now: number): Db {
     ],
   };
 
-  return { seq: 100, instances, backups, env, domains, jobs: {}, billing };
+  const notifications: AppNotification[] = [
+    { id: "nt_1", at: iso(now - 12 * min), tone: "bad", title: "analytics is down", detail: "The health check has failed for 12 minutes.", href: "/dashboard/instances/ins_analytics", read: false },
+    { id: "nt_2", at: iso(now - 5 * hour), tone: "warn", title: "Update ready for status-page", detail: "Uptime Kuma 2.0.0. We back up before installing.", href: "/dashboard/instances/ins_status", read: false },
+    { id: "nt_3", at: iso(lastNight(now)), tone: "ok", title: "Nightly backups finished", detail: "3 instances backed up.", href: "/dashboard/instances", read: true },
+    { id: "nt_4", at: iso(now - 20 * min), tone: "info", title: "Waiting for DNS on blog.example.com", detail: "Add the A record, then check again.", href: "/dashboard/instances/ins_blog#domains", read: true },
+    { id: "nt_5", at: iso(now - 10 * day), tone: "ok", title: "Invoice INV-0006 paid", detail: "$27.00 charged to Visa 4242.", href: "/dashboard/billing", read: true },
+  ];
+
+  return { seq: 100, instances, backups, env, domains, jobs: {}, billing, schedules: {}, notifications };
 }
 
 // ---- time-based progress ------------------------------------------------------
@@ -295,6 +329,24 @@ function tick(d: Db, now: number) {
         inst.updateAvailable = undefined;
         break;
       case "restore":
+        inst.status = "running";
+        inst.health = "healthy";
+        inst.downSince = undefined;
+        break;
+      case "resize": {
+        inst.status = "running";
+        inst.health = "healthy";
+        inst.size = r.meta?.toSize ?? inst.size;
+        inst.monthlyPrice = r.meta?.price ?? inst.monthlyPrice;
+        inst.ipv4 = `203.0.113.${40 + (d.seq++ % 200)}`;
+        break;
+      }
+      case "stop":
+        inst.status = "stopped";
+        inst.health = "unknown";
+        inst.downSince = undefined;
+        break;
+      case "start":
         inst.status = "running";
         inst.health = "healthy";
         inst.downSince = undefined;
@@ -462,6 +514,66 @@ export function removeDomain(d: Db, id: string, name: string): Domain[] {
   return d.domains[id];
 }
 
+export function stopInstance(d: Db, now: number, id: string): Job {
+  const i = findInstance(d, id);
+  if (i.status !== "running") throw new Error("Only a running instance can be stopped.");
+  return startJob(d, now, i, "stop");
+}
+
+export function startInstance(d: Db, now: number, id: string): Job {
+  const i = findInstance(d, id);
+  if (i.status !== "stopped") throw new Error("This instance is not stopped.");
+  return startJob(d, now, i, "start");
+}
+
+/** Moves the app to a server of another size. `sizes` carries current prices (from admin pricing). */
+export function startResize(d: Db, now: number, id: string, to: SizeId, sizes: Size[]): Job {
+  const i = findInstance(d, id);
+  if (i.status !== "running") throw new Error("Start the instance before resizing it.");
+  if (i.size === to) throw new Error("The instance is already this size.");
+  const app = mockCatalog.find((a) => a.id === i.appId);
+  const order: SizeId[] = ["small", "medium", "large"];
+  if (app && order.indexOf(to) < order.indexOf(app.minSize)) throw new Error(`${i.appName} needs at least a ${app.minSize} server.`);
+  const size = sizes.find((s) => s.id === to);
+  if (!size) throw new Error("That size is not on sale.");
+  const job = startJob(d, now, i, "resize", size.name.toLowerCase(), { toSize: to, price: size.price });
+  d.backups[id] = [{ id: `bk_${d.seq++}`, at: iso(now), sizeMb: (d.backups[id]?.[0]?.sizeMb ?? 20) + 1, kind: "manual", appVersion: i.appVersion }, ...(d.backups[id] ?? [])];
+  i.status = "updating";
+  return job;
+}
+
+/** Cancel at the end of the paid period (or when the trial ends). Nothing is charged after that. */
+export function cancelInstance(d: Db, now: number, id: string): Instance {
+  const i = findInstance(d, id);
+  if (i.cancelAt) throw new Error("This instance is already cancelled.");
+  i.cancelAt = i.trialEndsAt ?? `${nextFirst(now)}T00:00:00.000Z`;
+  return i;
+}
+
+export function resumeInstance(d: Db, id: string): Instance {
+  const i = findInstance(d, id);
+  i.cancelAt = undefined;
+  return i;
+}
+
+export function backupSchedule(d: Db, id: string): BackupSchedule {
+  findInstance(d, id);
+  return d.schedules[id] ?? { hour: 3, keepDays: 7 };
+}
+
+export function saveBackupSchedule(d: Db, id: string, s: BackupSchedule): BackupSchedule {
+  findInstance(d, id);
+  if (!Number.isInteger(s.hour) || s.hour < 0 || s.hour > 23) throw new Error("Pick an hour between 00 and 23.");
+  if (![7, 14, 30].includes(s.keepDays)) throw new Error("Keep backups for 7, 14 or 30 days.");
+  d.schedules[id] = { hour: s.hour, keepDays: s.keepDays };
+  return d.schedules[id];
+}
+
+export function markNotificationsRead(d: Db, ids?: string[]): AppNotification[] {
+  for (const n of d.notifications) if (!ids || ids.includes(n.id)) n.read = true;
+  return d.notifications;
+}
+
 // ---- derived reads ---------------------------------------------------------------
 
 function hash(s: string) {
@@ -510,10 +622,26 @@ export function logs(d: Db, now: number, id: string): LogLine[] {
   return out;
 }
 
-export function billingDetails(d: Db, now: number): BillingDetails {
+export function billingDetails(d: Db, now: number, state: BillingState = "ok"): BillingDetails {
   const renews = nextFirst(now);
+  const total = d.instances.filter((i) => !i.trialEndsAt).reduce((s, i) => s + i.monthlyPrice, 0);
+  const failedAt = iso(now - (state === "suspended" ? 9 : 2) * day);
+  const pastDue =
+    state === "ok"
+      ? undefined
+      : {
+          invoiceId: "in_7",
+          number: "INV-0007",
+          amount: total,
+          failedAt,
+          reason: "Your bank declined the charge (insufficient funds).",
+          suspendAt: iso(Date.parse(failedAt) + 7 * day),
+        };
   return {
     ...d.billing,
+    state,
+    pastDue,
+    invoices: pastDue ? [{ id: "in_7", number: "INV-0007", issuedAt: failedAt.slice(0, 10), amount: total, status: "failed" }, ...d.billing.invoices] : d.billing.invoices,
     lines: d.instances.map((i) => ({
       instanceId: i.id,
       name: i.name,
@@ -522,6 +650,7 @@ export function billingDetails(d: Db, now: number): BillingDetails {
       price: i.monthlyPrice,
       renewsAt: i.trialEndsAt ? i.trialEndsAt.slice(0, 10) : renews,
       trialEndsAt: i.trialEndsAt,
+      cancelAt: i.cancelAt,
     })),
   };
 }

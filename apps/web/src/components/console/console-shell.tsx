@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Menu, Search, X } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
@@ -9,7 +9,10 @@ import { ThemeToggle } from "@/components/shell/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/toaster";
 import { cn } from "@/lib/utils";
+import { BillingBanner } from "./billing-banner";
+import { CommandSearch } from "./command-search";
 import { titleFor, type Area } from "./nav";
+import { Notifications } from "./notifications";
 import { Sidebar } from "./sidebar";
 
 const iconBtn = cn(buttonVariants({ variant: "icon", size: "icon" }), "size-10");
@@ -89,23 +92,15 @@ export function ConsoleShell({ children, area = "console" }: { children: React.R
           <Suspense fallback={<span />}>
             <Title area={area} />
           </Suspense>
-          <button
-            type="button"
-            className="ml-auto flex h-10 w-[min(340px,40vw)] items-center gap-2.5 border border-line px-3 text-sm text-dim transition-colors hover:border-paper max-[640px]:hidden"
-          >
-            <Search strokeWidth={1.6} className="size-4" />
-            <span className="flex-1 text-left">{area === "admin" ? "Search users and instances" : "Search instances and apps"}</span>
-            <kbd className="border border-line px-1.5 font-mono text-[11px]">/</kbd>
-          </button>
-          <button type="button" aria-label="Search" className={cn(iconBtn, "ml-auto min-[641px]:hidden")}>
-            <Search strokeWidth={1.6} />
-          </button>
-          <button type="button" aria-label="Notifications" className={cn(iconBtn, "relative")}>
-            <Bell strokeWidth={1.6} />
-            <span className="absolute top-2 right-2 size-1.5 bg-watermelon" />
-          </button>
+          <CommandSearch area={area} />
+          {area === "console" && <Notifications />}
           <ThemeToggle className="size-10" />
         </header>
+        {area === "console" && (
+          <Suspense fallback={null}>
+            <BillingBanner />
+          </Suspense>
+        )}
         <main id="main" tabIndex={-1} className="flex-1 outline-none px-8 pt-8 pb-24 max-[640px]:px-4 max-[640px]:pt-6">{children}</main>
       </div>
       <Toaster />

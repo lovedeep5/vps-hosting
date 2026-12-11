@@ -12,16 +12,25 @@ import {
   envApi,
   instancesApi,
   jobsApi,
+  notificationsApi,
   orderApi,
   usageApi,
 } from "@/api";
 import type {
   AdminApp,
   AdminInstance,
+  AdminInstanceDetail,
   AdminJob,
+  AdminJobDetail,
   AdminStats,
   AdminUser,
+  AdminUserDetail,
+  AppNotification,
+  AuditEntry,
+  BackupSchedule,
   PricingConfig,
+  Provider,
+  SizeId,
   Account,
   AccountSettings,
   Session,
@@ -92,7 +101,16 @@ export const useInstances = createResource<
 
 export const useUsage = createResource<UsageSummary>(usageApi.summary);
 export const useBilling = createResource<BillingSummary>(billingApi.summary);
-export const useBillingDetails = createResource<BillingDetails>(billingApi.details);
+export const useBillingDetails = createResource<BillingDetails, { retryPayment: () => Promise<void> }>(billingApi.details, (_set, get) => ({
+  retryPayment: async () => {
+    await billingApi.retryPayment();
+    await Promise.all([get().load(), useInstances.getState().load()]);
+    for (const id of Object.keys(useInstance.getState().byKey)) useInstance.getState().load(id);
+  },
+}));
+export const useNotifications = createResource<AppNotification[], { markRead: (ids?: string[]) => Promise<void> }>(notificationsApi.list, (set) => ({
+  markRead: async (ids) => set({ data: await notificationsApi.markRead(ids) }),
+}));
 export const useAccount = createResource<Account>(accountApi.me);
 export const useApps = createResource<CatalogApp[]>(appsApi.list);
 export const useActivity = createResource<ActivityEvent[]>(activityApi.list);
@@ -106,6 +124,7 @@ export const useLogs = createKeyedResource<LogLine[]>(instancesApi.logs);
 export const useBackups = createKeyedResource<Backup[]>(backupsApi.list);
 export const useEnv = createKeyedResource<EnvVar[]>(envApi.get);
 export const useDomains = createKeyedResource<Domain[]>(domainsApi.list);
+export const useBackupSchedule = createKeyedResource<BackupSchedule>(backupsApi.schedule);
 
 // ---- long-running jobs ---------------------------------------------------------------
 
@@ -145,8 +164,25 @@ export async function runJob(instanceId: string, start: () => Promise<Job>) {
   return job;
 }
 
+/** Put a changed instance into both the list and the detail store, and refresh billing lines. */
+function putInstance(i: Instance) {
+  useInstances.getState().upsert(i);
+  useBillingDetails.getState().load();
+}
+
 export const instanceActions = {
   update: (id: string) => runJob(id, () => instancesApi.update(id)),
+  stop: (id: string) => runJob(id, () => instancesApi.stop(id)),
+  start: (id: string) => runJob(id, () => instancesApi.start(id)),
+  resize: async (id: string, size: SizeId) => {
+    const job = await runJob(id, () => instancesApi.resize(id, size));
+    useBillingDetails.getState().load();
+    return job;
+  },
+  cancel: async (id: string) => putInstance(await instancesApi.cancel(id)),
+  resume: async (id: string) => putInstance(await instancesApi.resume(id)),
+  downloadBackup: (id: string, backupId: string) => backupsApi.downloadUrl(id, backupId),
+  saveSchedule: async (id: string, s: BackupSchedule) => useBackupSchedule.getState().put(id, await backupsApi.saveSchedule(id, s)),
   backup: (id: string) => runJob(id, () => backupsApi.create(id)),
   restore: (id: string, backupId: string) => runJob(id, () => backupsApi.restore(id, backupId)),
   saveEnv: async (id: string, vars: EnvVar[]) => useEnv.getState().put(id, await envApi.save(id, vars)),
@@ -185,6 +221,7 @@ export const useSettings = createResource<
     setNotifications: (n: AccountSettings["notifications"]) => Promise<void>;
     changePassword: (current: string, next: string) => Promise<void>;
     deleteAccount: () => Promise<void>;
+    requestExport: () => Promise<{ email: string }>;
   }
 >(settingsApi.get, (set) => ({
   updateProfile: async (patch) => {
@@ -195,6 +232,7 @@ export const useSettings = createResource<
   setNotifications: async (n) => set({ data: await settingsApi.setNotifications(n) }),
   changePassword: (current, next) => settingsApi.changePassword(current, next),
   deleteAccount: () => settingsApi.deleteAccount(),
+  requestExport: () => settingsApi.requestExport(),
 }));
 
 export const useSessions = createResource<Session[], { revoke: (id: string) => Promise<void>; revokeOthers: () => Promise<void> }>(
@@ -228,3 +266,35 @@ export const useAdminApps = createResource<AdminApp[], { setEnabled: (id: string
 export const usePricing = createResource<PricingConfig, { save: (p: PricingConfig) => Promise<void> }>(adminApi.pricing, (set) => ({
   save: async (p) => set({ data: await adminApi.savePricing(p) }),
 }));
+
+export const useAdminUser = createKeyedResource<AdminUserDetail>(adminApi.user);
+export const useAdminInstance = createKeyedResource<AdminInstanceDetail>(adminApi.instance);
+export const useAdminJob = createKeyedResource<AdminJobDetail>(adminApi.job);
+export const useAudit = createResource<AuditEntry[]>(adminApi.audit);
+export const useProviders = createResource<
+  Provider[],
+  { setRegion: (providerId: string, code: string, on: boolean) => Promise<void>; setPaused: (providerId: string, paused: boolean) => Promise<void> }
+>(adminApi.providers, (set) => ({
+  setRegion: async (p, code, on) => {
+    set({ data: await adminApi.setRegionEnabled(p, code, on) });
+    usePricing.getState().load();
+    useAudit.getState().load();
+  },
+  setPaused: async (p, paused) => {
+    set({ data: await adminApi.setProviderPaused(p, paused) });
+    usePricing.getState().load();
+    useAudit.getState().load();
+  },
+}));
+
+export const adminActions = {
+  viewAs: async (userId: string) => {
+    await adminApi.viewAs(userId);
+    useAudit.getState().load();
+  },
+  setInstanceSuspended: async (id: string, suspended: boolean) => {
+    useAdminInstance.getState().put(id, await adminApi.setInstanceSuspended(id, suspended));
+    useAdminInstances.getState().load();
+  },
+  rebootServer: async (id: string) => useAdminInstance.getState().put(id, await adminApi.rebootServer(id)),
+};

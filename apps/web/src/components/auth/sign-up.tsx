@@ -61,7 +61,7 @@ export function SignUp() {
 
   return (
     <>
-      <AuthTitle title="Start in minutes." sub="Every app gets its own server. Seven days free, no card needed to look around." />
+      <AuthTitle title="Start in minutes." sub="Every app gets its own server. Seven days free on every app. You add a card when you start one." />
       <div className="mt-8">
         <GoogleButton onError={setError} />
         <form onSubmit={submit} className="grid gap-5" noValidate>

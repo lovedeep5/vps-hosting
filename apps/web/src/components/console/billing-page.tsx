@@ -2,7 +2,7 @@
 
 import { ArrowUpRight, CreditCard, Download } from "lucide-react";
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { StatusTag, type Tone } from "@/components/dashboard/status";
 import { CellReveal } from "@/components/motion";
 import { LoadError } from "@/components/shell/load-error";
@@ -10,7 +10,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { longDate, money, shortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { toast, useBillingDetails } from "@/stores";
+import { errText, toast, useBillingDetails } from "@/stores";
 import type { BillingDetails, Invoice } from "@/types";
 import { BASE } from "./nav";
 import { PageTitle, SIZE } from "./parts";
@@ -65,6 +65,7 @@ export function BillingPage() {
   return (
     <>
       {title}
+      {data?.pastDue && <PastDue data={data} />}
       <Summary data={data} />
       {data && <Trials data={data} />}
       <Lines data={data} />
@@ -74,7 +75,7 @@ export function BillingPage() {
 }
 
 function Summary({ data }: { data: BillingDetails | null }) {
-  const paying = data?.lines.filter((l) => !l.trialEndsAt) ?? [];
+  const paying = data?.lines.filter((l) => !l.trialEndsAt && !l.cancelAt) ?? [];
   const total = paying.reduce((s, l) => s + l.price, 0);
   const next = paying.map((l) => l.renewsAt).sort()[0];
   const pm = data?.paymentMethod;
@@ -140,8 +141,7 @@ function Trials({ data }: { data: BillingDetails }) {
         <div key={l.instanceId} className="flex flex-wrap items-center gap-x-4 gap-y-2 border border-info/60 px-5 py-3.5 text-sm">
           <span className="size-2 bg-info" aria-hidden />
           <span>
-            <b className="font-semibold">{l.name}</b> is on a free trial until {longDate(l.trialEndsAt!)}. First charge {money(l.price, data.currency)} that day
-            unless you delete it.
+            <b className="font-semibold">{l.name}</b> is on a free trial until {longDate(l.trialEndsAt!)}. {l.cancelAt ? " It is cancelled, so it stops then and you are not charged." : ` First charge ${money(l.price, data.currency)} that day unless you cancel it.`}
           </span>
         </div>
       ))}
@@ -150,7 +150,7 @@ function Trials({ data }: { data: BillingDetails }) {
 }
 
 function Lines({ data }: { data: BillingDetails | null }) {
-  const total = data?.lines.reduce((s, l) => s + l.price, 0) ?? 0;
+  const total = data?.lines.filter((l) => !l.cancelAt).reduce((s, l) => s + l.price, 0) ?? 0;
   return (
     <section className="mt-6 border border-line p-6 max-[640px]:p-4">
       <h2 className="mb-4 text-[17px]">Instances</h2>
@@ -176,7 +176,9 @@ function Lines({ data }: { data: BillingDetails | null }) {
                     </td>
                     <td className={td}>{l.appName}</td>
                     <td className={td}>{SIZE[l.size]}</td>
-                    <td className={cn(td, "text-dim")}>{l.trialEndsAt ? `Trial until ${shortDate(l.trialEndsAt)}` : shortDate(l.renewsAt)}</td>
+                    <td className={cn(td, l.cancelAt ? "text-warn" : "text-dim")}>
+                      {l.cancelAt ? `Ends ${shortDate(l.cancelAt)}` : l.trialEndsAt ? `Trial until ${shortDate(l.trialEndsAt)}` : shortDate(l.renewsAt)}
+                    </td>
                     <td className={`${td} pr-0 text-right font-mono tabular-nums`}>{money(l.price, data.currency)}</td>
                   </tr>
                 ))
@@ -260,5 +262,47 @@ function Invoices({ data }: { data: BillingDetails | null }) {
         </div>
       )}
     </section>
+  );
+}
+
+/** Failed charge: what happened, what pauses when, and the two ways out (retry, change card). */
+function PastDue({ data }: { data: BillingDetails }) {
+  const retry = useBillingDetails((s) => s.retryPayment);
+  const [busy, setBusy] = useState(false);
+  const p = data.pastDue!;
+  const suspended = data.state === "suspended";
+  return (
+    <div className="mb-6 flex flex-wrap items-center gap-x-6 gap-y-4 border border-bad/60 bg-bad/[.07] px-6 py-5">
+      <div className="min-w-[min(100%,280px)] flex-1">
+        <p className="label text-bad">{suspended ? "Instances paused" : "Payment failed"}</p>
+        <p className="mt-1.5 text-[20px] font-bold tracking-[-.02em]">
+          {money(p.amount, data.currency)} for {p.number} {suspended ? "is still unpaid." : "did not go through."}
+        </p>
+        <p className="mt-1 text-sm text-dim">
+          {p.reason}{" "}
+          {suspended
+            ? "Your instances are paused and their data is safe. Pay now and they start again within a minute."
+            : `We retry automatically. If it is still unpaid on ${longDate(p.suspendAt)}, your instances pause until it is paid.`}
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2.5">
+        <Button variant="ghost" size="sm" onClick={portal}>
+          Change card
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            retry()
+              .then(() => toast(suspended ? "Paid. Your instances are starting." : "Paid. Thank you."), (e) => toast(errText(e), "bad"))
+              .finally(() => setBusy(false));
+          }}
+        >
+          {busy ? "Charging" : `Pay ${money(p.amount, data.currency)} now`}
+        </Button>
+      </div>
+    </div>
   );
 }

@@ -59,6 +59,7 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [x] U.7 Account settings (`/dashboard/settings`): profile and time zone, password, two-step sign-in setup, signed-in devices, email notifications, delete account (blocked while instances exist); sign out in the sidebar
 - [x] U.8 Admin screens at `/admin` (staff only, own sidebar, "Admin" in the console nav for admins): overview (MRR, signups, instances by app and region, failed jobs), users (filter, search, suspend/unsuspend, "view as" stub), instances (filter by state and app, agent version and heartbeat), jobs (retry failed, cancel queued), catalog (on/off, only when the license allows hosting), pricing (size prices, regions, trial days; customer catalog and order form follow it)
 - [x] U.9 UI review pass: axe (WCAG 2.1 AA) clean on every route in both themes and with dialogs open; light-theme green/amber darkened to pass contrast; log viewer keyboard-scrollable; unavailable catalog apps no longer faded; skip-to-content link; mobile menu is a proper modal (focus in, Tab trapped, Escape, focus returns); no horizontal overflow at 390px on any route in normal/empty/error
+- [x] U.10 Missing pieces: stop/start, resize (size, price and IP change), cancel at period end and resume, backup schedule and download, data export, past-due and paused-for-payment states (banner, billing panel, retry), notifications bell, search palette ("/" or Ctrl+K), 404 and error pages. Admin: pricing as provider cost x markup per tier and provider (server types per region, price history), providers page (regions on/off, pause), audit log, user/instance/job detail pages. Trial needs a card upfront (answers open question 3)
 
 **Phase 0: Foundations**
 - 0.1 Repo, environments, CI/CD through Dokploy
@@ -149,7 +150,7 @@ Direction to discuss:
 ## 7. Open questions
 1. Brand name and domain
 2. Country, legal entity, currencies (decides Stripe account, tax: GST/VAT). Research needed
-3. Trial: card required upfront? Spending cap on trial servers to limit abuse (recommended)
+3. ~~Trial: card required upfront?~~ Yes, decided in U.10. Spending cap on trial servers to limit abuse (recommended)
 4. Can users choose the server region, or a single default for now?
 5. Second launch app
 6. Single login per account, or team members per instance?

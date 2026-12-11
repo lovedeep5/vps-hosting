@@ -1,14 +1,16 @@
 "use client";
 
-import { Archive, History } from "lucide-react";
+import { Archive, Download, History } from "lucide-react";
 import { useEffect, useState } from "react";
 import { StatusTag, type Tone } from "@/components/dashboard/status";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { dayTime, dayTimeInline } from "@/lib/format";
-import { errText, IDLE, instanceActions, toast, useBackups } from "@/stores";
-import type { Backup, Instance } from "@/types";
+import { dayTime, dayTimeInline, duration } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { inputClass } from "@/components/ui/field";
+import { errText, IDLE, instanceActions, toast, useBackups, useBackupSchedule, useSettings } from "@/stores";
+import type { Backup, BackupSchedule, Instance } from "@/types";
 import { LoadError } from "@/components/shell/load-error";
 
 const KIND: Record<Backup["kind"], [Tone, string]> = {
@@ -37,7 +39,7 @@ export function BackupsTab({ i, now }: { i: Instance; now: number | null }) {
       <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-[17px]">Backups</h2>
-          <p className="mt-1 text-sm text-dim">Taken every night at 03:00 and before every update or restore. Kept for 7 days.</p>
+          <p className="mt-1 text-sm text-dim">Taken every night and before every update, resize or restore. Stored off the server.</p>
         </div>
         <Button
           variant="primary"
@@ -58,11 +60,13 @@ export function BackupsTab({ i, now }: { i: Instance; now: number | null }) {
         </Button>
       </div>
 
+      <Schedule i={i} />
+
       {entry.status === "error" && !list ? (
         <LoadError what="backups" message={entry.error} retry={() => load(i.id)} />
       ) : list && list.length === 0 ? (
         <div className="border border-line p-10 text-center text-dim">
-          No backups yet. The first one runs tonight at 03:00, or start one now.
+          No backups yet. The first one runs tonight, or start one now.
         </div>
       ) : (
         <div className="relative overflow-x-auto border border-line px-5 pt-4">
@@ -93,9 +97,24 @@ export function BackupsTab({ i, now }: { i: Instance; now: number | null }) {
                           <StatusTag tone={tone} text={text} />
                         </td>
                         <td className={`${td} pr-0 text-right`}>
-                          <Button variant="ghost" size="sm" disabled={busy} onClick={() => setRestoring(b)}>
-                            <History strokeWidth={1.6} /> Restore
-                          </Button>
+                          <span className="inline-flex gap-2">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Download backup from ${now ? dayTimeInline(b.at, now) : b.at}`}
+                              onClick={() =>
+                                instanceActions.downloadBackup(i.id, b.id).then(
+                                  () => toast(`Downloading ${size(b.sizeMb)} archive (.tar.gz). The link works for 15 minutes.`, "info"),
+                                  (e) => toast(errText(e), "bad"),
+                                )
+                              }
+                            >
+                              <Download strokeWidth={1.6} /> Download
+                            </Button>
+                            <Button variant="ghost" size="sm" disabled={busy || i.status === "suspended"} onClick={() => setRestoring(b)}>
+                              <History strokeWidth={1.6} /> Restore
+                            </Button>
+                          </span>
                         </td>
                       </tr>
                     );
@@ -126,13 +145,95 @@ export function BackupsTab({ i, now }: { i: Instance; now: number | null }) {
         {restoring && (
           <>
             <p>
-              {i.name} goes back to how it was {now ? dayTimeInline(restoring.at, now) : ""} ({i.appName} {restoring.appVersion}). Anything
-              changed since then is replaced.
+              {i.name} goes back to how it was {now ? dayTimeInline(restoring.at, now) : ""}.
             </p>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-y border-line py-3 text-sm">
+              <dt className="text-dim">Replaced</dt>
+              <dd>Database and uploaded files{now ? `, losing ${duration(restoring.at, now)} of changes` : ""}</dd>
+              <dt className="text-dim">Version</dt>
+              <dd className={cn(restoring.appVersion !== i.appVersion && "text-warn")}>
+                {restoring.appVersion === i.appVersion ? `Stays ${i.appName} ${i.appVersion}` : `${i.appName} ${i.appVersion} goes back to ${restoring.appVersion}`}
+              </dd>
+              <dt className="text-dim">Kept</dt>
+              <dd>Environment variables, domains, size and other backups</dd>
+            </dl>
             <p>We back up the current state first, so you can undo this. The app is offline for a few minutes.</p>
           </>
         )}
       </ConfirmDialog>
+    </div>
+  );
+}
+
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+
+/** Nightly time and retention. Saved separately from the list. */
+function Schedule({ i }: { i: Instance }) {
+  const entry = useBackupSchedule((s) => s.byKey[i.id] ?? IDLE);
+  const load = useBackupSchedule((s) => s.load);
+  const tz = useSettings((s) => s.data?.timezone);
+  const loadSettings = useSettings((s) => s.load);
+  const [draft, setDraft] = useState<BackupSchedule | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    load(i.id);
+    loadSettings();
+  }, [load, loadSettings, i.id]);
+
+  if (!entry.data) return entry.status === "error" ? null : <Skeleton className="mb-5 h-16 w-full" />;
+  const v = draft ?? entry.data;
+  const dirty = !!draft && (draft.hour !== entry.data.hour || draft.keepDays !== entry.data.keepDays);
+  const select = cn(inputClass, "h-9 w-auto bg-ink px-2 font-mono text-sm");
+
+  return (
+    <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 border border-line px-5 py-4 text-sm">
+      <span className="label">Schedule</span>
+      <label className="flex items-center gap-2">
+        Every night at
+        <select aria-label="Backup hour" className={select} value={v.hour} onChange={(e) => setDraft({ ...v, hour: Number(e.target.value) })}>
+          {HOURS.map((h) => (
+            <option key={h} value={h}>
+              {String(h).padStart(2, "0")}:00
+            </option>
+          ))}
+        </select>
+      </label>
+      <span className="text-dim">{tz ? tz.replace("_", " ") : "your time zone"}</span>
+      <label className="flex items-center gap-2">
+        keep for
+        <select
+          aria-label="Keep backups for"
+          className={select}
+          value={v.keepDays}
+          onChange={(e) => setDraft({ ...v, keepDays: Number(e.target.value) as BackupSchedule["keepDays"] })}
+        >
+          <option value={7}>7 days</option>
+          <option value={14}>14 days</option>
+          <option value={30}>30 days</option>
+        </select>
+      </label>
+      {v.keepDays > 7 && <span className="text-dim">Stored in backup storage, not on your server&apos;s disk.</span>}
+      {dirty && (
+        <span className="ml-auto flex gap-2">
+          <Button variant="ghost" size="sm" onClick={() => setDraft(null)}>
+            Discard
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={saving}
+            onClick={() => {
+              setSaving(true);
+              instanceActions
+                .saveSchedule(i.id, draft!)
+                .then(() => (setDraft(null), toast("Backup schedule saved.")), (e) => toast(errText(e), "bad"))
+                .finally(() => setSaving(false));
+            }}
+          >
+            Save
+          </Button>
+        </span>
+      )}
     </div>
   );
 }

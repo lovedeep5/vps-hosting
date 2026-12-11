@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowUpRight, ArrowUp, RotateCw } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ArrowUp, Play, Power, RotateCw } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -105,6 +105,7 @@ function Ready({ i }: { i: Instance }) {
     history.replaceState(null, "", t === "overview" ? window.location.pathname : `#${t}`);
   };
   const settingUp = i.status === "ordered" || i.status === "provisioning" || i.status === "deploying";
+  const offline = settingUp || i.status === "stopped" || i.status === "suspended";
 
   return (
     <>
@@ -120,13 +121,15 @@ function Ready({ i }: { i: Instance }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5">
-          {!settingUp && <RestartButton i={i} />}
+          {i.status === "running" && <RestartButton i={i} />}
+          {i.status === "running" && <StopButton i={i} />}
+          {i.status === "stopped" && <StartButton i={i} />}
           <a
-            href={settingUp ? undefined : `https://${i.domain}`}
+            href={offline ? undefined : `https://${i.domain}`}
             target="_blank"
             rel="noreferrer"
-            aria-disabled={settingUp}
-            className={cn(buttonVariants({ variant: "inverse", size: "sm" }), settingUp && "pointer-events-none opacity-40")}
+            aria-disabled={offline}
+            className={cn(buttonVariants({ variant: "inverse", size: "sm" }), offline && "pointer-events-none opacity-40")}
           >
             Open {i.appName} <ArrowUpRight strokeWidth={1.6} />
           </a>
@@ -134,6 +137,13 @@ function Ready({ i }: { i: Instance }) {
       </Reveal>
 
       <JobProgress instance={i} />
+      {i.status === "suspended" && <SuspendedNotice i={i} />}
+      {!i.activeJob && i.status === "stopped" && (
+        <Notice tone="info" title={`${i.name} is stopped.`}>
+          The server and its data are kept, and it is still billed. Backups pause while it is off. Start it to bring the app back.
+        </Notice>
+      )}
+      {i.cancelAt && <CancelNotice i={i} />}
       {!i.activeJob && i.health === "down" && i.status === "running" && <DownNotice i={i} />}
       {!i.activeJob && i.updateAvailable && <UpdateNotice i={i} />}
 
@@ -235,5 +245,114 @@ function UpdateNotice({ i }: { i: Instance }) {
         <p>A backup is taken first and kept, so you can restore {u.from} later if you need to.</p>
       </ConfirmDialog>
     </div>
+  );
+}
+
+function Notice({ tone, title, children, action }: { tone: "info" | "warn" | "bad"; title: string; children: React.ReactNode; action?: React.ReactNode }) {
+  const box = { info: "border-line bg-raised/50", warn: "border-warn/60 bg-warn/[.07]", bad: "border-bad/60 bg-bad/[.07]" }[tone];
+  const dot = { info: "bg-info", warn: "bg-warn", bad: "bg-bad" }[tone];
+  return (
+    <div className={cn("mb-6 flex flex-wrap items-center gap-x-5 gap-y-3 border px-5 py-4", box)}>
+      <span className={cn("size-2.5", dot)} aria-hidden />
+      <div className="min-w-[min(100%,240px)] flex-1">
+        <p className="font-semibold">{title}</p>
+        <p className="text-sm text-dim">{children}</p>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function StopButton({ i }: { i: Instance }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="ghost" size="sm" disabled={!!i.activeJob} onClick={() => setOpen(true)}>
+        <Power strokeWidth={1.6} /> Stop
+      </Button>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={`Stop ${i.name}?`}
+        confirmText="Stop"
+        onConfirm={async () => {
+          await instanceActions.stop(i.id);
+          toast(`Stopping ${i.name}.`, "info");
+        }}
+      >
+        <p>{i.appName} goes offline and the server powers off. Your data stays on the server.</p>
+        <p>You are still billed for a stopped server. To stop paying, cancel it in Settings.</p>
+      </ConfirmDialog>
+    </>
+  );
+}
+
+function StartButton({ i }: { i: Instance }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      variant="primary"
+      size="sm"
+      disabled={busy || !!i.activeJob}
+      onClick={() => {
+        setBusy(true);
+        instanceActions
+          .start(i.id)
+          .then(() => toast(`Starting ${i.name}.`, "info"), (e) => toast(errText(e), "bad"))
+          .finally(() => setBusy(false));
+      }}
+    >
+      <Play strokeWidth={1.6} /> Start
+    </Button>
+  );
+}
+
+function CancelNotice({ i }: { i: Instance }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Notice
+      tone="warn"
+      title={`${i.name} is cancelled and stops on ${shortDate(i.cancelAt!)}.`}
+      action={
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            instanceActions
+              .resume(i.id)
+              .then(() => toast(`${i.name} will keep running.`), (e) => toast(errText(e), "bad"))
+              .finally(() => setBusy(false));
+          }}
+        >
+          Keep it
+        </Button>
+      }
+    >
+      It runs until then and you are not charged again. After that we keep its data and backups for 30 days, then delete them.
+    </Notice>
+  );
+}
+
+function SuspendedNotice({ i }: { i: Instance }) {
+  if (i.suspendedReason !== "payment")
+    return (
+      <Notice tone="bad" title={`${i.name} is suspended.`}>
+        We paused it. Your data is safe. Check your email or contact support.
+      </Notice>
+    );
+  return (
+    <Notice
+      tone="bad"
+      title={`${i.name} is paused because a payment failed.`}
+      action={
+        <Link href={`${BASE}/billing`} className={buttonVariants({ variant: "primary", size: "sm" })}>
+          Fix payment
+        </Link>
+      }
+    >
+      Your data and backups are safe. Pay the open invoice and it starts again within a minute.
+    </Notice>
   );
 }
