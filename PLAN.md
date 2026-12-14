@@ -14,16 +14,17 @@ Rules:
 | Topic | Decision |
 |---|---|
 | Domains | `app.<brand>` dashboard; `*.<brand>` for instances; users can connect their own domain from the dashboard |
-| Providers | DigitalOcean first (India region), then Hetzner, InterServer, AWS Lightsail, behind one `ProviderDriver` interface (add one at a time). Decided 2026-12-14 |
-| Pricing | Billing monthly, 3 months, 6 months or yearly, paid up front. Markup on provider cost: 50 / 43 / 37 / 30% by default, minimum 30%. Admin can change markup or type a price per plan and period, with history |
-| Tiers | Our own tiers (S/M/L...) mapped to provider, region, and SKU. Not a direct mapping of provider sizes |
+| Providers | One `ProviderDriver` interface, added one at a time: DigitalOcean first (Premium), then Hetzner and InterServer (Standard), AWS Lightsail later. Customers never see the provider. Decided 2026-12-15 |
+| Pricing | Two tiers, Standard (low cost, US and Europe) and Premium (more locations, longer backups, faster support), with plans by RAM. Price set directly per tier, plan and period: monthly, 3 months, 6 months or yearly (2 months free), paid up front. Admin sees cost and profit; no hard minimum markup. Price list: `docs/specs/phase-2-orders.md` |
+| Plans | 1, 2, 4, 8, 16 GB (16 GB Standard only for now). Each plan and location has several server offers; we take the cheapest in stock that keeps the plan's minimum profit. No offer: "Sold out". Markets are global |
 | Launch apps | 2 apps. n8n is **pending license** (see section 5). Second app: simple, TBD |
 | Repo | https://github.com/lovedeep5/vps-hosting.git (monorepo: `web`, `api`, `worker`, `agent` + shared packages) |
 | Queue | BullMQ on Redis + Postgres outbox |
 | Backup storage | Cloudflare R2 (S3-compatible), encrypted with restic. Decided 2026-12-14 |
-| Trial | Admin-controlled: on/off for the platform and per plan, length, which periods, limit per team. Default 7 days, one per team |
-| Cancellation | At end of billing period, or during trial |
-| Refunds | None |
+| Welcome credit | No free trial. $5 off the first order, expiring 3 days after signup, once per person and card. Admin-controlled |
+| Coupons | Admin-made promo codes, ready before any advertising |
+| Cancellation | At end of billing period |
+| Refunds | None, except when we cannot deliver the server |
 | Data retention | 30 days after subscription end, then deleted |
 | Payments / Auth | Stripe / Clerk. No Stripe account yet: build against a **fake payment driver** that sends the same events, swap later |
 | App templates | Stored in the database, edited in the admin area. One Compose file per app with our settings in `x-app` keys |
@@ -80,10 +81,10 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [x] 1.6 Account and profile settings: name, password, devices and two-step sign-in (authenticator app + backup codes) on Clerk; email preferences saved by the API (`notification_prefs`)
 
 **Phase 2: Ordering with fake payments** (spec: `docs/specs/phase-2-orders.md`)
-- 2.1 Catalog, plans and regions served by the API; admin pricing and trial settings on real data (pulled from 7.5)
-- 2.2 Order and test checkout (fake payment driver), instance record created
+- 2.1 Plans, locations, offers, prices and stock served by the API; admin pricing on real data (pulled from 7.5)
+- 2.2 Order and test checkout (fake payment driver) with welcome credit and coupons, instance record created
 - 2.3 Simulated provisioning and order status (stands in until Phase 3)
-- 2.4 Billing lifecycle: trial end, renewal, failed payment, suspend, cancel
+- 2.4 Billing lifecycle: renewal, failed payment, suspend, cancel
 
 **Phase 2.5: Template system** (design in section 6; spec before building)
 - 2.5.1 Template format and validation
@@ -91,7 +92,7 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - 2.5.3 First two apps: Uptime Kuma and n8n on Postgres (n8n hidden until licence approval)
 
 **Phase 3: Provisioning pipeline (the core)**
-- 3.1 DigitalOcean driver and pre-built server image
+- 3.1 DigitalOcean driver and pre-built server image (Premium can launch on this alone)
 - 3.2 Agent: registration, heartbeat, desired state
 - 3.3 DNS and SSL (Caddy)
 - 3.4 Template engine and first deploy
@@ -126,13 +127,13 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - 7.6 Analytics (MRR, churn, usage)
 
 **Phase 8: More providers**
-- Hetzner, InterServer, Lightsail: one at a time, verifying API coverage first
+- Hetzner and InterServer (both needed before Standard can be sold), then Lightsail: one at a time, verifying API coverage first
 - Custom image (any Docker Hub image as a private one-container template): after Phase 5, on the same pipeline
 
 **Phase 9: Hardening and launch**
 - 9.1 Email notifications
 - 9.2 Alerts, monitoring, status page
-- 9.3 Security pass (rate limits, secrets, abuse handling, trial abuse)
+- 9.3 Security pass (rate limits, secrets, abuse handling, credit and coupon abuse)
 - 9.4 Docs, legal pages (terms with no-refund policy), private beta
 
 Cross-cutting for every step: audit logging, error handling, tests.
@@ -159,12 +160,12 @@ Goal: adding, testing, changing and retiring an app is easy, and every app behav
 ## 7. Open questions
 1. Brand name and domain
 2. Country, legal entity, currencies (decides Stripe account, tax: GST/VAT). Research needed
-3. ~~Trial: card required upfront?~~ Yes, decided in U.10. Spending cap on trial servers to limit abuse (recommended)
-4. ~~Choose region?~~ Yes, the order screen has a region choice (India first)
+3. ~~Trial: card required upfront?~~ Replaced by welcome credit on a paid order (2026-12-15)
+4. ~~Choose region?~~ Yes, the order screen has a location choice. Markets are global, no India-first (2026-12-15)
 10. Bring your own backup bucket (optional, later)?
-11. Real DigitalOcean cost per size, to set prices before launch
+11. ~~Real provider costs~~ Read 2026-12-14; recorded in the Phase 2 spec. Check again before launch
 5. ~~Second launch app~~ Uptime Kuma (verify its licence before enabling)
 6. ~~Single login per account, or team members per instance?~~ Teams, decided in Phase 1: Clerk Organizations; admins and members
 7. Solo or team (affects step scoping)
-8. Margin check: 30% markup (yearly) is about 23% gross margin and 50% (monthly) about 33%, before Stripe fees, backup storage, bandwidth, and support. Revisit pricing once costs are known. Admin markup control exists for this
-9. Provider API research per provider before its phase (InterServer in particular is unverified)
+8. Margin check: the small Standard plans earn $1 to $3 a month on yearly or Europe orders; profit comes from 4 GB up. Fees and storage are assumed. Revisit once real costs are known
+9. Provider API research per provider before its phase (InterServer in particular is unverified and Standard US depends on it). Also: log Hetzner stock, and find a second low-cost provider for Europe
