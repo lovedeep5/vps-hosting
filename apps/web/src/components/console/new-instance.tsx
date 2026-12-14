@@ -124,7 +124,9 @@ function OrderForm({ app, options, taken }: { app: CatalogApp; options: OrderOpt
   const region = plan && (plan.available[months].includes(wantRegion) ? wantRegion : plan.available[months][0]);
   const size = options.sizes.find((s) => s.id === plan?.size);
   const where = options.regions.find((r) => r.code === region);
-  const offered = options.regions.filter((r) => inTier.some((p) => p.locations.includes(r.code)));
+  // only where the chosen plan can be bought; the rest are not shown
+  const offered = options.regions.filter((r) => plan?.available[months].includes(r.code));
+  const fewer = offered.length < options.regions.filter((r) => inTier.some((p) => p.locations.includes(r.code))).length;
   const info = TIERS[tier];
   const problem = nameProblem(name, taken);
   const price = (v: number) => money(Math.round(v), options.currency);
@@ -199,19 +201,16 @@ function OrderForm({ app, options, taken }: { app: CatalogApp; options: OrderOpt
           {!plan && <p className="mt-3 text-sm text-warn">Every {TIER[tier]} plan that fits {app.name} is sold out. Try the other tier or come back later.</p>}
         </Section>
 
-        <Section n={3} title="Location" note="Pick the one closest to your visitors.">
+        <Section n={3} title="Location" note={fewer && plan ? "Other plans are available in more locations." : "Pick the one closest to your visitors."}>
           <div role="radiogroup" aria-label="Location" className="grid grid-cols-5 border-t border-l border-line max-[1400px]:grid-cols-3 max-[700px]:grid-cols-2">
-            {offered.map((r) => {
-              const ok = !!plan?.available[months].includes(r.code);
-              return (
-                <div key={r.code} className="border-r border-b border-line">
-                  <Choice on={r.code === region} disabled={!ok} onClick={() => setRegion(r.code)} bare>
-                    <span className="block font-semibold">{r.name}</span>
-                    <span className="block min-h-5 text-sm opacity-70">{ok ? r.city : "Sold out"}</span>
-                  </Choice>
-                </div>
-              );
-            })}
+            {offered.map((r) => (
+              <div key={r.code} className="border-r border-b border-line">
+                <Choice on={r.code === region} onClick={() => setRegion(r.code)} bare>
+                  <span className="block font-semibold">{r.name}</span>
+                  <span className="block min-h-5 text-sm opacity-70">{r.city}</span>
+                </Choice>
+              </div>
+            ))}
           </div>
         </Section>
 

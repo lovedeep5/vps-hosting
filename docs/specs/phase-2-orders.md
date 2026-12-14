@@ -76,7 +76,7 @@ for an IPv4 address. AWS Lightsail can be added to Premium later.
   in stock.
 - We take the cheapest enabled offer in stock that meets the plan and leaves the minimum profit for the chosen period.
   The instance records the offer and cost used.
-- A location with no usable offer cannot be chosen. A plan with none anywhere shows "Sold out"; it is not removed.
+- A location with no usable offer for the chosen plan is not shown. A plan with none anywhere shows "Sold out"; it is not removed.
 - Arm offers are used only for apps that publish Arm images.
 - Stock is only an indication. If creating the server fails after payment, try the next usable offer in the same
   location. If none, ask the customer to take another location or be refunded. Credit and coupon uses are given back.
