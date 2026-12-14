@@ -9,14 +9,13 @@ import { LoadError } from "@/components/shell/load-error";
 import { PageHead } from "@/components/shell/page-head";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { money } from "@/lib/format";
+import { money, SIZE } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useApps } from "@/stores";
 import type { CatalogApp } from "@vps/types";
 import { AppGlyph } from "./app-glyph";
 import { canInstall, LicenseTag } from "./license-tag";
 
-const SIZE = { small: "Small", medium: "Medium", large: "Large" } as const;
 const INCLUDED = ["Its own server", "SSL on your domain", "Daily backups, kept 7 days", "One-click updates with rollback"];
 
 /** App detail. States: loading, error, not found, ready (installable or not). */
@@ -159,7 +158,7 @@ function Ready({ app }: { app: CatalogApp }) {
             </span>
           </div>
           <div className="mt-6 *:w-full">{install}</div>
-          {ok && <p className="mt-3 text-[13px] text-dim">Seven days free. Cancel before it ends and you pay nothing.</p>}
+          {ok && <p className="mt-3 text-[13px] text-dim">Pay monthly, or less per month for longer. Cancel any time.</p>}
         </CellReveal>
       </Cells>
     </section>

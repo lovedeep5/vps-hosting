@@ -1,9 +1,10 @@
-// Customer console endpoints that are real today. Instances, usage, billing and activity are empty
+// Console and admin endpoints that are real today. The catalog and pricing ones are in catalog.ts. Instances, usage, billing and activity are empty
 // until provisioning (Phase 3-4) and Stripe (Phase 6) fill them; the shapes already match @vps/types.
 import type { FastifyInstance } from "fastify";
 import { eq, notificationPrefs, sqlTag, type Db } from "@vps/db";
 import type { ActivityEvent, AppNotification, BillingDetails, BillingSummary, Instance, NotificationKey, NotificationPrefs, UsagePoint, UsageSummary } from "@vps/types";
 import { authenticate, requireTeamAdmin, type AuthOptions } from "./auth.ts";
+import { catalogRoutes } from "./catalog.ts";
 
 const HOUR = 3_600_000;
 export const NOTIFICATION_DEFAULTS: NotificationPrefs = { instanceDown: true, updateAvailable: true, backupFailed: true, billing: true, product: false };
@@ -25,6 +26,8 @@ export function consoleRoutes(app: FastifyInstance, db: Db, auth: AuthOptions) {
   app.register(async (api) => {
     api.decorateRequest("caller");
     api.addHook("preHandler", authenticate(db, auth));
+
+    catalogRoutes(api, db, process.env.BASE_DOMAIN ?? "yourbrand.com");
 
     api.get("/instances", async (): Promise<Instance[]> => []);
 

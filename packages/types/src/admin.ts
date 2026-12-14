@@ -1,5 +1,5 @@
 // Staff admin area.
-import type { Health, InstanceStatus, Region, Size, SizeId, StepState } from "./instances.ts";
+import type { Health, InstanceStatus, Months, Region, Size, SizeId, StepState, TierId } from "./instances.ts";
 import type { CatalogApp } from "./catalog.ts";
 
 export interface AdminUser {
@@ -62,22 +62,46 @@ export interface AdminApp extends CatalogApp {
   installs: number;
 }
 
-/** One tier in one region runs on this provider server type. */
-export interface TierMapping {
+/** A server we can buy to fill a plan in one location. The cheapest usable one is chosen. */
+export interface Offer {
+  id: string;
+  tier: TierId;
+  size: SizeId;
   region: string; // Region.code
-  providerId: string;
-  /** provider's name for the server type, e.g. "CX22" */
+  provider: "digitalocean" | "hetzner" | "interserver" | "lightsail";
+  /** provider's name for the server type, e.g. "CX23" */
   sku: string;
+  cpu: number;
+  memoryGb: number;
+  diskGb: number;
+  arch: "x86" | "arm";
   /** what the provider charges us per month, minor units */
   cost: number;
+  /** tie-break between equal costs, lower first */
+  priority: number;
+  enabled: boolean;
+  inStock: boolean;
 }
 
-/** Our own server size. Customer price = highest mapped cost x (1 + markup for that provider), rounded up to a whole unit. */
-export interface PricingTier extends Omit<Size, "price" | "currency"> {
-  enabled: boolean;
-  /** percent per provider id, e.g. { hetzner: 33 } */
-  markup: Record<string, number>;
-  mappings: TierMapping[];
+/** One plan in one tier: what it sells for and the least it may earn. */
+export interface PlanPricing {
+  tier: TierId;
+  size: SizeId;
+  onSale: boolean;
+  /** least profit per month, minor units: below it we warn, and do not buy the server */
+  minProfit: number;
+  /** total for the whole period, minor units */
+  prices: Record<Months, number>;
+}
+
+/** Assumed costs on top of the server, used to work out profit. */
+export interface Fees {
+  /** payment fee, percent of the charge */
+  percent: number;
+  /** payment fee per charge, minor units */
+  fixed: number;
+  /** backup storage per instance per month, minor units */
+  storage: number;
 }
 
 export interface PriceChange {
@@ -85,17 +109,21 @@ export interface PriceChange {
   /** ISO */
   at: string;
   by: string;
-  tier: SizeId;
+  tier: TierId;
+  size: SizeId;
+  months: Months;
   /** minor units */
   from: number;
   to: number;
-  note?: string;
 }
 
 export interface PricingConfig {
   currency: string;
-  tiers: PricingTier[];
-  trialDays: number;
+  fees: Fees;
+  sizes: Size[];
+  regions: Region[];
+  plans: PlanPricing[];
+  offers: Offer[];
   /** newest first */
   history: PriceChange[];
 }

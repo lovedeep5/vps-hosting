@@ -16,33 +16,50 @@ export type InstanceStatus =
 /** Live health from the agent's checks; independent of lifecycle status. */
 export type Health = "healthy" | "down" | "unknown";
 
-export type SizeId = "small" | "medium" | "large";
+/** A plan is named by its memory. */
+export type SizeId = "1gb" | "2gb" | "4gb" | "8gb" | "16gb";
 
+export type TierId = "standard" | "premium";
+
+/** Billing period in months. */
+export type Months = 1 | 3 | 6 | 12;
+
+/** A plan's guaranteed minimum specs, the same in both tiers. */
 export interface Size {
   id: SizeId;
-  name: string;
+  name: string; // "4 GB"
   cpu: number;
   memoryGb: number;
   diskGb: number;
-  /** minor units per month */
-  price: number;
-  currency: string;
 }
 
+/** Where a customer can put a server. Customers never see the provider behind it. */
 export interface Region {
-  code: string; // e.g. "de-fsn"
-  name: string; // e.g. "Germany"
-  /** data centre city, e.g. "Falkenstein" */
+  code: string; // "us", "eu"
+  name: string; // e.g. "Europe"
   city?: string;
+}
+
+/** One plan in one tier, as the order form sees it. No provider or cost. */
+export interface PlanChoice {
+  tier: TierId;
+  size: SizeId;
+  /** total for the whole period, minor units */
+  prices: Record<Months, number>;
+  /** location codes this tier offers for the plan */
+  locations: string[];
+  /** the ones with a server in stock, per billing period (none anywhere = "Sold out") */
+  available: Record<Months, string[]>;
 }
 
 /** Everything the new-instance form needs. */
 export interface OrderOptions {
-  sizes: Size[];
-  regions: Region[];
+  currency: string;
   /** base domain for the free subdomain, e.g. "yourbrand.com" */
   baseDomain: string;
-  trialDays: number;
+  sizes: Size[];
+  regions: Region[];
+  plans: PlanChoice[];
 }
 
 export interface CreateInstanceInput {
@@ -50,6 +67,8 @@ export interface CreateInstanceInput {
   name: string;
   size: SizeId;
   region: string; // Region.code
+  tier: TierId;
+  months: Months;
 }
 
 export interface Instance {
@@ -58,6 +77,7 @@ export interface Instance {
   appId: string;
   appName: string;
   size: SizeId;
+  tier: TierId;
   region: Region;
   domain: string;
   status: InstanceStatus;

@@ -13,15 +13,15 @@ import type {
   AuditEntry,
   PriceChange,
   PricingConfig,
-  PricingTier,
   Provider,
   Region,
-  Size,
   StepState,
 } from "@vps/types";
-import { tierPrice } from "@/lib/pricing";
+import { orderOptions, PERIODS } from "@vps/types/pricing";
+import { seedCatalog } from "@vps/types/seed";
+import { SIZE_ORDER } from "@/lib/format";
 import { mockAccount, mockCatalog } from "./data";
-import { REGIONS, SIZES } from "./db";
+import { BASE_DOMAIN, REGIONS, SIZES } from "./db";
 
 const min = 60_000;
 const hour = 60 * min;
@@ -83,7 +83,7 @@ const LAST = [
 const COUNTRIES = ["India", "Germany", "United States", "United Kingdom", "Brazil", "Japan", "Nigeria", "Spain", "Canada", "Singapore", "Netherlands"];
 const APPS = mockCatalog.filter((a) => a.license.commercialHosting === "yes");
 const ERRORS: Record<AdminJobKind, string> = {
-  provision: "Provider API: server limit reached in fi-hel",
+  provision: "Provider API: server limit reached in Helsinki",
   update: "Health check failed after update; rolled back to previous version",
   backup: "Upload to backup storage timed out after 300s",
   restore: "Backup archive checksum mismatch",
@@ -127,11 +127,13 @@ function seed(now: number): AdminDb {
     let mrr = 0;
     for (let k = 0; k < count; k++) {
       const app = pick(APPS);
-      const size = app.minSize === "medium" ? pick(SIZES.slice(1)) : pick(SIZES);
+      const size = pick(SIZES.slice(SIZE_ORDER.indexOf(app.minSize), 4));
+      const price = seedCatalog().plans.find((p) => p.tier === "standard" && p.size === size.id)!.prices[1];
+      const region = pick(["us", "eu"]);
       const healthRoll = r();
       const iStatus: AdminInstance["status"] =
         status === "suspended" ? "suspended" : healthRoll < 0.04 ? "failed" : healthRoll < 0.07 ? "provisioning" : "running";
-      mrr += status === "trial" ? 0 : size.price;
+      mrr += status === "trial" ? 0 : price;
       instances.push({
         id: `ins_a${n}_${k}`,
         name: k === 0 ? app.id : `${app.id}-${k + 1}`,
@@ -139,17 +141,17 @@ function seed(now: number): AdminDb {
         appName: app.name,
         appVersion: app.version,
         size: size.id,
-        region: pick(REGIONS).code,
+        region,
         status: iStatus,
         health: iStatus !== "running" ? "unknown" : healthRoll > 0.95 ? "down" : "healthy",
         ownerId: id,
         ownerEmail: email,
-        serverId: `hz-${48000000 + Math.floor(r() * 999999)}`,
+        serverId: `srv-${48000000 + Math.floor(r() * 999999)}`,
         ipv4: `198.51.100.${Math.floor(r() * 250) + 2}`,
         agentVersion: r() < 0.85 ? "0.9.4" : "0.9.2",
         agentSeenAt: iso(now - (iStatus === "running" ? Math.floor(r() * 50) * 1000 : 3 * hour)),
         createdAt: iso(created + k * day),
-        monthlyPrice: size.price,
+        monthlyPrice: price,
       });
     }
     users.push({
@@ -203,12 +205,10 @@ function seed(now: number): AdminDb {
 
 // ---- providers and pricing --------------------------------------------------------
 
-const HZ_EU: Record<string, [string, number]> = { small: ["CX22", 455], medium: ["CX32", 830], large: ["CX42", 1599] };
-const HZ_US: Record<string, [string, number]> = { small: ["CPX11", 520], medium: ["CPX21", 949], large: ["CPX31", 1799] };
-
 function seedProviders(now: number, servers: number): Provider[] {
   const iso = new Date(now - 40_000).toISOString();
   const off = (list: Region[]) => list.map((x) => ({ ...x, enabled: false }));
+  const regions = (...codes: string[]) => REGIONS.filter((r) => codes.includes(r.code)).map((r) => ({ ...r, enabled: true }));
   return [
     {
       id: "hetzner",
@@ -218,30 +218,24 @@ function seedProviders(now: number, servers: number): Provider[] {
       checkedAt: iso,
       servers,
       serverLimit: 100,
-      regions: REGIONS.map((x) => ({ ...x, enabled: true })),
+      regions: regions("eu"),
       serverTypes: [
-        { sku: "CX22", cpu: 2, memoryGb: 4, diskGb: 40, cost: 455 },
-        { sku: "CX32", cpu: 4, memoryGb: 8, diskGb: 80, cost: 830 },
-        { sku: "CX42", cpu: 8, memoryGb: 16, diskGb: 160, cost: 1599 },
-        { sku: "CPX11", cpu: 2, memoryGb: 2, diskGb: 40, cost: 520 },
-        { sku: "CPX21", cpu: 3, memoryGb: 4, diskGb: 80, cost: 949 },
-        { sku: "CPX31", cpu: 4, memoryGb: 8, diskGb: 160, cost: 1799 },
+        { sku: "CX23", cpu: 2, memoryGb: 4, diskGb: 40, cost: 760 },
+        { sku: "CX33", cpu: 4, memoryGb: 8, diskGb: 80, cost: 1110 },
+        { sku: "CX43", cpu: 8, memoryGb: 16, diskGb: 160, cost: 1990 },
       ],
     },
     {
       id: "digitalocean",
       name: "DigitalOcean",
-      status: "planned",
-      api: "n/a",
+      status: "live",
+      api: "ok",
+      checkedAt: iso,
       servers: 0,
-      serverLimit: 0,
-      regions: off([
-        { code: "do-blr1", name: "India", city: "Bengaluru" },
-        { code: "do-fra1", name: "Germany", city: "Frankfurt" },
-        { code: "do-nyc3", name: "US East", city: "New York" },
-        { code: "do-sgp1", name: "Singapore", city: "Singapore" },
-      ]),
+      serverLimit: 25,
+      regions: regions("us", "eu", "sg", "au", "in"),
       serverTypes: [
+        { sku: "s-1vcpu-1gb", cpu: 1, memoryGb: 1, diskGb: 25, cost: 600 },
         { sku: "s-1vcpu-2gb", cpu: 1, memoryGb: 2, diskGb: 50, cost: 1200 },
         { sku: "s-2vcpu-4gb", cpu: 2, memoryGb: 4, diskGb: 80, cost: 2400 },
         { sku: "s-4vcpu-8gb", cpu: 4, memoryGb: 8, diskGb: 160, cost: 4800 },
@@ -250,15 +244,18 @@ function seedProviders(now: number, servers: number): Provider[] {
     {
       id: "interserver",
       name: "InterServer",
-      status: "planned",
-      api: "n/a",
+      status: "live",
+      api: "ok",
+      checkedAt: iso,
       servers: 0,
-      serverLimit: 0,
-      regions: off([
-        { code: "is-nj", name: "US East", city: "Secaucus" },
-        { code: "is-la", name: "US West", city: "Los Angeles" },
-      ]),
-      serverTypes: [],
+      serverLimit: 20,
+      regions: regions("us"),
+      serverTypes: [
+        { sku: "1 slice", cpu: 1, memoryGb: 2, diskGb: 40, cost: 300 },
+        { sku: "2 slices", cpu: 1, memoryGb: 4, diskGb: 80, cost: 600 },
+        { sku: "4 slices", cpu: 2, memoryGb: 8, diskGb: 160, cost: 1200 },
+        { sku: "8 slices", cpu: 4, memoryGb: 16, diskGb: 320, cost: 2400 },
+      ],
     },
     {
       id: "lightsail",
@@ -281,57 +278,22 @@ function seedProviders(now: number, servers: number): Provider[] {
 }
 
 function seedPricing(now: number): PricingConfig {
-  const tiers: PricingTier[] = SIZES.map((sz) => ({
-    id: sz.id,
-    name: sz.name,
-    cpu: sz.cpu,
-    memoryGb: sz.memoryGb,
-    diskGb: sz.diskGb,
-    enabled: true,
-    markup: { hetzner: 33 },
-    mappings: REGIONS.map((rg) => {
-      const [sku, cost] = (rg.code.startsWith("de") || rg.code.startsWith("fi") ? HZ_EU : HZ_US)[sz.id];
-      return { region: rg.code, providerId: "hetzner", sku, cost };
-    }),
-  }));
   const at = (days: number) => new Date(now - days * day).toISOString();
   const history: PriceChange[] = [
-    { id: "pc_3", at: at(41), by: mockAccount.name, tier: "large", from: 2200, to: 2400, note: "Hetzner raised CPX31 prices" },
-    { id: "pc_2", at: at(41), by: mockAccount.name, tier: "medium", from: 1200, to: 1300, note: "Hetzner raised CPX21 prices" },
-    { id: "pc_1", at: at(160), by: mockAccount.name, tier: "small", from: 600, to: 700, note: "Launch pricing ended" },
+    { id: "pc_2", at: at(41), by: mockAccount.name, tier: "standard", size: "4gb", months: 1, from: 1400, to: 1500 },
+    { id: "pc_1", at: at(160), by: mockAccount.name, tier: "premium", size: "2gb", months: 12, from: 18000, to: 19000 },
   ];
-  return { currency: "USD", tiers, trialDays: 7, history };
+  return { ...seedCatalog(), history };
 }
 
-/** Sizes customers can order right now, with computed prices. */
-export function saleSizes(now: number): Size[] {
+/** What customers can order now: offers from a paused provider or a closed region are left out. */
+export function saleOptions(now: number) {
   const d = getAdminDb(now);
-  return d.pricing.tiers
-    .filter((t) => t.enabled)
-    .map((t) => ({
-      id: t.id,
-      name: t.name,
-      cpu: t.cpu,
-      memoryGb: t.memoryGb,
-      diskGb: t.diskGb,
-      price: tierPrice(t, d.providers),
-      currency: d.pricing.currency,
-    }))
-    .filter((s) => s.price > 0);
-}
-
-/** Regions customers can pick: enabled regions of live providers. */
-export function openRegions(now: number): Region[] {
-  const seen = new Set<string>();
-  const out: Region[] = [];
-  for (const p of getAdminDb(now).providers)
-    if (p.status === "live")
-      for (const rg of p.regions)
-        if (rg.enabled && !seen.has(rg.code)) {
-          seen.add(rg.code);
-          out.push({ code: rg.code, name: rg.name, city: rg.city });
-        }
-  return out;
+  const open = (provider: string, region: string) => {
+    const p = d.providers.find((x) => x.id === provider);
+    return p?.status === "live" && p.regions.some((r) => r.code === region && r.enabled);
+  };
+  return orderOptions({ ...d.pricing, offers: d.pricing.offers.map((o) => ({ ...o, enabled: o.enabled && open(o.provider, o.region) })) }, BASE_DOMAIN);
 }
 
 // ---- audit log --------------------------------------------------------------------
@@ -522,22 +484,20 @@ export function setAppEnabled(now: number, id: string, enabled: boolean): AdminA
 
 export function savePricing(now: number, p: PricingConfig): PricingConfig {
   const d = getAdminDb(now);
-  for (const t of p.tiers)
-    for (const [k, v] of Object.entries(t.markup)) if (!Number.isFinite(v) || v < 0 || v > 300) throw new Error(`${t.name}: markup for ${k} must be 0-300%.`);
-  if (!p.tiers.some((t) => t.enabled)) throw new Error("Keep at least one size on sale.");
-  if (!Number.isInteger(p.trialDays) || p.trialDays < 0 || p.trialDays > 30) throw new Error("Trial must be 0 to 30 days.");
+  if (p.plans.some((x) => Object.values(x.prices).some((v) => !Number.isInteger(v) || v < 100))) throw new Error("Every price must be at least 1.");
+  if (!p.plans.some((x) => x.onSale)) throw new Error("Keep at least one plan on sale.");
   const changes: PriceChange[] = [];
-  for (const t of p.tiers) {
-    const was = d.pricing.tiers.find((x) => x.id === t.id)!;
-    const from = tierPrice(was, d.providers);
-    const to = tierPrice(t, d.providers);
-    if (from !== to) changes.push({ id: `pc_n${d.seq++}`, at: new Date(now).toISOString(), by: mockAccount.name, tier: t.id, from, to });
+  for (const plan of p.plans) {
+    const was = d.pricing.plans.find((x) => x.tier === plan.tier && x.size === plan.size)!;
+    for (const months of PERIODS)
+      if (was.prices[months] !== plan.prices[months])
+        changes.push({ id: `pc_n${d.seq++}`, at: new Date(now).toISOString(), by: mockAccount.name, tier: plan.tier, size: plan.size, months, from: was.prices[months], to: plan.prices[months] });
   }
   d.pricing = { ...structuredClone(p), history: [...changes, ...d.pricing.history] };
   log(d, now, {
     action: "pricing.update",
     target: { type: "pricing", id: "pricing", label: "Pricing" },
-    detail: changes.length ? changes.map((c) => `${c.tier} ${c.from / 100} to ${c.to / 100}`).join(", ") : "Markup or trial changed",
+    detail: changes.length ? changes.map((c) => `${c.tier} ${c.size} ${c.from / 100} to ${c.to / 100}`).join(", ") : "Servers or settings changed",
   });
   return d.pricing;
 }
@@ -548,7 +508,7 @@ export function setRegionEnabled(now: number, providerId: string, code: string, 
   const rg = p?.regions.find((x) => x.code === code);
   if (!p || !rg) throw new Error("Region not found.");
   if (p.status === "planned") throw new Error(`${p.name} is not integrated yet.`);
-  if (!enabled && openRegions(now).length === 1 && rg.enabled) throw new Error("Keep at least one region open for new orders.");
+  if (!enabled && saleOptions(now).regions.length === 1 && rg.enabled) throw new Error("Keep at least one region open for new orders.");
   rg.enabled = enabled;
   log(d, now, {
     action: enabled ? "region.open" : "region.close",
@@ -611,9 +571,8 @@ export function instanceDetail(now: number, id: string): AdminInstanceDetail {
   const instance = d.instances.find((x) => x.id === id);
   if (!instance) throw new NotFoundError("That instance does not exist.");
   const owner = d.users.find((u) => u.id === instance.ownerId)!;
-  const tier = d.pricing.tiers.find((t) => t.id === instance.size);
-  const m = tier?.mappings.find((x) => x.region === instance.region);
-  const prov = d.providers.find((p) => p.id === (m?.providerId ?? "hetzner"))!;
+  const m = d.pricing.offers.find((o) => o.tier === "standard" && o.size === instance.size && o.region === instance.region);
+  const prov = d.providers.find((p) => p.id === (m?.provider ?? "hetzner"))!;
   const night = (n: number) => {
     const x = new Date(now);
     x.setHours(3, 0, 0, 0);

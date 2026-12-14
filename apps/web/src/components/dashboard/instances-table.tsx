@@ -7,13 +7,12 @@ import { useState } from "react";
 import { EASE_OUT } from "@/components/motion";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { dayTime } from "@/lib/format";
+import { dayTime, SIZE } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useInstances } from "@/stores";
 import type { Instance } from "@vps/types";
 import { describe, StatusTag } from "./status";
 
-const SIZE = { small: "Small", medium: "Medium", large: "Large" } as const;
 const th = "caps pr-4 pb-3.5 text-left whitespace-nowrap text-dim";
 const td = "border-t border-line py-[18px] pr-4 align-middle whitespace-nowrap";
 

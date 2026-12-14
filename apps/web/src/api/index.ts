@@ -8,6 +8,7 @@ import { clerkAccount, clerkAuth } from "./auth-clerk";
 import { clerkTeam } from "./team-clerk";
 import * as admin from "@/mocks/admin";
 import * as db from "@/mocks/db";
+import { SIZE_ORDER } from "@/lib/format";
 import type {
   AdminApp,
   AdminInstance,
@@ -67,9 +68,15 @@ function billed(i: Instance): Instance {
   return { ...i, status: "suspended", suspendedReason: "payment", health: "unknown", downSince: undefined };
 }
 
-/** Current sizes and prices customers can order (admin pricing; mock side). */
-function saleSizes(now: number) {
-  return admin.saleSizes(now);
+/** Plans, prices and stock customers can order: from our API once it is live, else the mock catalog. */
+function orderChoices(): Promise<OrderOptions> {
+  return MOCK_LIVE ? mock(({ scenario, now }) => (scenario === "empty" ? { ...admin.saleOptions(now), plans: [] } : admin.saleOptions(now))) : http("/order/options");
+}
+
+/** Cheapest monthly price of any plan big enough for the app. */
+function fromPrice(o: OrderOptions, min: SizeId, fallback: number) {
+  const prices = o.plans.filter((p) => SIZE_ORDER.indexOf(p.size) >= SIZE_ORDER.indexOf(min)).map((p) => p.prices[1]);
+  return prices.length ? Math.min(...prices) : fallback;
 }
 
 export const instancesApi = {
@@ -85,10 +92,11 @@ export const instancesApi = {
       : http(`/instances/${enc(id)}`),
 
   /** Orders a new instance. In production this goes through checkout first; resolves with the instance in "provisioning". */
-  create: (input: CreateInstanceInput): Promise<Instance> =>
-    USE_MOCKS
-      ? mock(({ now }) => db.createInstance(db.getDb(now), now, input, { sizes: saleSizes(now), trialDays: admin.getAdminDb(now).pricing.trialDays }))
-      : http("/instances", { method: "POST", body: JSON.stringify(input) }),
+  create: async (input: CreateInstanceInput): Promise<Instance> => {
+    if (!USE_MOCKS) return http("/instances", { method: "POST", body: JSON.stringify(input) });
+    const options = await orderChoices();
+    return mock(({ now }) => db.createInstance(db.getDb(now), now, input, options));
+  },
 
   /** Deletes the server and its backups. Cannot be undone. */
   remove: (id: string): Promise<void> =>
@@ -110,10 +118,11 @@ export const instancesApi = {
     USE_MOCKS ? mock(({ now }) => db.startInstance(db.getDb(now), now, id)) : http(`/instances/${enc(id)}/start`, { method: "POST" }),
 
   /** Backs up and moves the app to a server of `size`. The new price applies from the next invoice. */
-  resize: (id: string, size: SizeId): Promise<Job> =>
-    USE_MOCKS
-      ? mock(({ now }) => db.startResize(db.getDb(now), now, id, size, saleSizes(now)))
-      : http(`/instances/${enc(id)}/resize`, { method: "POST", body: JSON.stringify({ size }) }),
+  resize: async (id: string, size: SizeId): Promise<Job> => {
+    if (!USE_MOCKS) return http(`/instances/${enc(id)}/resize`, { method: "POST", body: JSON.stringify({ size }) });
+    const options = await orderChoices();
+    return mock(({ now }) => db.startResize(db.getDb(now), now, id, size, options));
+  },
 
   /** Cancels at the end of the paid period (or trial). The server keeps running until then. */
   cancel: (id: string): Promise<Instance> =>
@@ -196,29 +205,23 @@ export const jobsApi = {
 
 export const appsApi = {
   /** Every app in the catalog, including ones not yet installable (check license.commercialHosting). */
-  list: (): Promise<CatalogApp[]> =>
-    USE_MOCKS
-      ? mock(({ scenario, now }) => {
-          if (scenario === "empty") return [];
-          // customers see enabled apps, plus apps still waiting on a license as "not available yet"
-          const { apps } = admin.getAdminDb(now);
-          const sizes = saleSizes(now);
-          const order = ["small", "medium", "large"];
-          return apps
-            .filter((a) => a.enabled || a.license.commercialHosting === "pending")
-            .map((a) => without(a, "enabled", "installs"))
-            .map((app) => ({ ...app, fromPrice: sizes.find((s) => order.indexOf(s.id) >= order.indexOf(app.minSize))?.price ?? app.fromPrice }));
-        })
-      : http("/apps"),
+  list: async (): Promise<CatalogApp[]> => {
+    if (!USE_MOCKS) return http("/apps");
+    const options = await orderChoices().catch(() => null); // the catalog still lists without prices from the API
+    return mock(({ scenario, now }) => {
+      if (scenario === "empty") return [];
+      // customers see enabled apps, plus apps still waiting on a license as "not available yet"
+      return admin
+        .getAdminDb(now)
+        .apps.filter((a) => a.enabled || a.license.commercialHosting === "pending")
+        .map((a) => without(a, "enabled", "installs"))
+        .map((app) => ({ ...app, fromPrice: options ? fromPrice(options, app.minSize, app.fromPrice) : app.fromPrice }));
+    });
+  },
 };
 
 export const orderApi = {
-  options: (): Promise<OrderOptions> =>
-    USE_MOCKS
-      ? mock(({ now }) => {
-          return { ...db.ORDER_OPTIONS, sizes: saleSizes(now), regions: admin.openRegions(now), trialDays: admin.getAdminDb(now).pricing.trialDays };
-        })
-      : http("/order/options"),
+  options: orderChoices,
 };
 
 export const usageApi = {
@@ -407,7 +410,7 @@ export const adminApi = {
     USE_MOCKS
       ? mock(({ now }) => admin.setAppEnabled(now, id, enabled))
       : http(`/admin/apps/${enc(id)}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
-  pricing: (): Promise<PricingConfig> => (USE_MOCKS ? mock(({ now }) => admin.getAdminDb(now).pricing) : http("/admin/pricing")),
+  pricing: (): Promise<PricingConfig> => (MOCK_LIVE ? mock(({ now }) => admin.getAdminDb(now).pricing) : http("/admin/pricing")),
   user: (id: string): Promise<AdminUserDetail> => (USE_MOCKS ? mock(({ now }) => admin.userDetail(now, id)) : http(`/admin/users/${enc(id)}`)),
   /** Records the start of a read-only "view as" session in the audit log. */
   viewAs: (id: string): Promise<void> =>
@@ -434,5 +437,5 @@ export const adminApi = {
       ? mock(({ now }) => admin.setProviderPaused(now, providerId, paused))
       : http(`/admin/providers/${enc(providerId)}`, { method: "PATCH", body: JSON.stringify({ paused }) }),
   savePricing: (p: PricingConfig): Promise<PricingConfig> =>
-    USE_MOCKS ? mock(({ now }) => admin.savePricing(now, p)) : http("/admin/pricing", { method: "PUT", body: JSON.stringify(p) }),
+    MOCK_LIVE ? mock(({ now }) => admin.savePricing(now, p)) : http("/admin/pricing", { method: "PUT", body: JSON.stringify(p) }),
 };

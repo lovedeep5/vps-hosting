@@ -22,7 +22,7 @@ const NOTES: { key: NotificationKey; title: string; text: string }[] = [
   { key: "instanceDown", title: "Instance down", text: "When a health check fails for 5 minutes, and when it recovers." },
   { key: "updateAvailable", title: "Updates ready", text: "When a new version of one of your apps is available." },
   { key: "backupFailed", title: "Backup failed", text: "When a nightly backup does not finish." },
-  { key: "billing", title: "Billing", text: "Invoices, failed payments and trials ending." },
+  { key: "billing", title: "Billing", text: "Invoices, renewals and failed payments." },
   { key: "product", title: "Product news", text: "New apps and features. About once a month." },
 ];
 

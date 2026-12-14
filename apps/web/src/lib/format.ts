@@ -1,4 +1,11 @@
+import type { SizeId, TierId } from "@vps/types";
+
 // Display helpers. Anything relative to "now" takes `now` as an argument so render stays deterministic.
+
+/** Plans, smallest first. */
+export const SIZE_ORDER: SizeId[] = ["1gb", "2gb", "4gb", "8gb", "16gb"];
+export const SIZE: Record<SizeId, string> = { "1gb": "1 GB", "2gb": "2 GB", "4gb": "4 GB", "8gb": "8 GB", "16gb": "16 GB" };
+export const TIER: Record<TierId, string> = { standard: "Standard", premium: "Premium" };
 
 const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
 

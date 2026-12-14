@@ -122,7 +122,7 @@ function Summary({ data }: { data: BillingDetails | null }) {
             </p>
           </>
         ) : (
-          <p className="mt-4 text-dim">No card yet. You add one before the first trial ends.</p>
+          <p className="mt-4 text-dim">No card yet. You add one with your first order.</p>
         )}
         <Button variant="ghost" size="sm" className="mt-4 self-start" onClick={portal} disabled={!data}>
           {pm ? "Change card" : "Add card"}

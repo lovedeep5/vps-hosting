@@ -10,13 +10,18 @@ import { CellReveal, Reveal } from "@/components/motion";
 import { LoadError } from "@/components/shell/load-error";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { money } from "@/lib/format";
+import { money, SIZE, SIZE_ORDER, TIER } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { errText, toast, useApps, useInstances, useOrderOptions } from "@/stores";
-import type { CatalogApp, OrderOptions, SizeId } from "@vps/types";
+import { PERIODS } from "@vps/types/pricing";
+import type { CatalogApp, Months, OrderOptions, SizeId, TierId } from "@vps/types";
 import { BASE } from "./nav";
 
-const RANK: Record<SizeId, number> = { small: 0, medium: 1, large: 2 };
+const TIERS: Record<TierId, { for: string; backupDays: number; support: string; stock: string }> = {
+  standard: { for: "Testing and side projects", backupDays: 7, support: "Reply within 2 business days", stock: "Can sell out" },
+  premium: { for: "Business use", backupDays: 30, support: "Reply the same business day", stock: "Normally in stock" },
+};
+const PERIOD: Record<Months, string> = { 1: "Monthly", 3: "3 months", 6: "6 months", 12: "Yearly" };
 const NAME_RE = /^[a-z][a-z0-9-]{1,30}[a-z0-9]$/;
 
 function nameProblem(name: string, taken: string[]): string | null {
@@ -27,7 +32,7 @@ function nameProblem(name: string, taken: string[]): string | null {
   return null;
 }
 
-/** New instance: size, region, name, order summary. States: loading, error, unknown app, app not installable. */
+/** New instance: tier, plan, location, billing period, name. States: loading, error, nothing on sale, sold out, unknown app, app not installable. */
 export function NewInstance({ appId }: { appId: string }) {
   const apps = useApps((s) => s.data);
   const appsStatus = useApps((s) => s.status);
@@ -77,6 +82,17 @@ export function NewInstance({ appId }: { appId: string }) {
       </>
     );
 
+  if (!options.plans.length)
+    return (
+      <>
+        {back}
+        <div className="border border-line p-10">
+          <h1 className="text-[28px] tracking-[-.03em]">Nothing is on sale right now.</h1>
+          <p className="mt-2 max-w-[520px] text-dim">Please check back shortly.</p>
+        </div>
+      </>
+    );
+
   return (
     <>
       {back}
@@ -88,26 +104,38 @@ export function NewInstance({ appId }: { appId: string }) {
 function OrderForm({ app, options, taken }: { app: CatalogApp; options: OrderOptions; taken: string[] }) {
   const router = useRouter();
   const create = useInstances((s) => s.create);
-  const allowed = options.sizes.filter((s) => RANK[s.id] >= RANK[app.minSize]);
-  const [size, setSize] = useState<SizeId>((allowed.find((s) => s.id === "medium") ?? allowed[0]).id);
-  const [region, setRegion] = useState(options.regions[0].code);
+  const [wantTier, setTier] = useState<TierId>("standard");
+  const [wantSize, setSize] = useState<SizeId>("4gb");
+  const [wantRegion, setRegion] = useState("");
+  const [months, setMonths] = useState<Months>(1);
   const firstFree = [app.id, ...[2, 3, 4, 5].map((n) => `${app.id}-${n}`)].find((n) => !taken.includes(n)) ?? "";
   const [name, setName] = useState(firstFree);
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const chosen = options.sizes.find((s) => s.id === size)!;
-  const where = options.regions.find((r) => r.code === region)!;
+  // What is picked may stop being possible (other tier, sold out): fall back to the nearest thing that is.
+  const tiers = (Object.keys(TIERS) as TierId[]).filter((t) => options.plans.some((p) => p.tier === t));
+  const tier = tiers.includes(wantTier) ? wantTier : tiers[0];
+  const inTier = options.plans.filter((p) => p.tier === tier);
+  const bigEnough = (s: SizeId) => SIZE_ORDER.indexOf(s) >= SIZE_ORDER.indexOf(app.minSize);
+  const buyable = inTier.filter((p) => bigEnough(p.size) && p.available[months].length > 0);
+  const plan = buyable.find((p) => p.size === wantSize) ?? buyable[0];
+  const region = plan && (plan.available[months].includes(wantRegion) ? wantRegion : plan.available[months][0]);
+  const size = options.sizes.find((s) => s.id === plan?.size);
+  const where = options.regions.find((r) => r.code === region);
+  const offered = options.regions.filter((r) => inTier.some((p) => p.locations.includes(r.code)));
+  const info = TIERS[tier];
   const problem = nameProblem(name, taken);
+  const price = (v: number) => money(Math.round(v), options.currency);
 
   const submit = async () => {
     setTouched(true);
-    if (problem) return;
+    if (problem || !plan || !region) return;
     setBusy(true);
     setError(null);
     try {
-      const inst = await create({ appId: app.id, name, size, region });
+      const inst = await create({ appId: app.id, name, size: plan.size, region, tier, months });
       toast(`${inst.name} is being set up. This takes about five minutes.`);
       router.push(`${BASE}/instances/${inst.id}`);
     } catch (e) {
@@ -129,61 +157,83 @@ function OrderForm({ app, options, taken }: { app: CatalogApp; options: OrderOpt
           </div>
         </Reveal>
 
-        <Section n={1} title="Size" note={app.minSize !== "small" ? `${app.name} needs ${options.sizes.find((s) => s.id === app.minSize)?.name} or larger.` : "You can resize later."}>
-          <div role="radiogroup" aria-label="Size" className="grid grid-cols-3 border-t border-l border-line max-[700px]:grid-cols-1">
-            {options.sizes.map((s, n) => {
-              const ok = RANK[s.id] >= RANK[app.minSize];
-              const on = s.id === size;
+        <Section n={1} title="Tier" note="Every instance gets its own server in both.">
+          <div role="radiogroup" aria-label="Tier" className="grid grid-cols-2 border-t border-l border-line max-[700px]:grid-cols-1">
+            {tiers.map((t) => (
+              <Choice key={t} on={t === tier} onClick={() => setTier(t)}>
+                <span className="block text-[19px] font-bold">{TIER[t]}</span>
+                <span className="mt-1 block text-sm opacity-70">{TIERS[t].for}</span>
+                <span className="mt-3 block text-sm">
+                  {options.regions.filter((r) => options.plans.some((p) => p.tier === t && p.locations.includes(r.code))).map((r) => r.name).join(", ")}
+                </span>
+                <span className="mt-1 block text-sm">
+                  Backups kept {TIERS[t].backupDays} days. {TIERS[t].support}. {TIERS[t].stock}.
+                </span>
+              </Choice>
+            ))}
+          </div>
+        </Section>
+
+        <Section n={2} title="Plan" note={app.minSize !== "1gb" ? `${app.name} needs ${SIZE[app.minSize]} or more.` : "You can resize later."}>
+          <div role="radiogroup" aria-label="Plan" className="grid grid-cols-5 border-t border-l border-line max-[1400px]:grid-cols-3 max-[700px]:grid-cols-2">
+            {inTier.map((p, n) => {
+              const s = options.sizes.find((x) => x.id === p.size)!;
+              const soldOut = p.available[months].length === 0;
               return (
-                <CellReveal key={s.id} index={n} className="border-r border-b border-line">
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={on}
-                    disabled={!ok}
-                    onClick={() => setSize(s.id)}
-                    className={cn(
-                      "block h-full w-full p-5 text-left transition-colors duration-300",
-                      on ? "bg-paper text-ink" : ok ? "hover:bg-raised" : "cursor-not-allowed opacity-40",
-                    )}
-                  >
-                    <span className={cn("caps", on ? "text-ink/60" : "text-dim")}>{s.name}</span>
-                    <span className="mt-3 block text-[34px] leading-none font-bold tracking-[-.04em]">
-                      {money(s.price, s.currency)}
-                      <small className="ml-1 text-[.4em] font-normal tracking-normal opacity-60">/mo</small>
+                <CellReveal key={p.size} index={n} className="border-r border-b border-line">
+                  <Choice bare on={p.size === plan?.size} disabled={!bigEnough(p.size) || soldOut} onClick={() => setSize(p.size)}>
+                    <span className="caps block opacity-70">{s.name}</span>
+                    <span className="mt-3 block text-[28px] leading-none font-bold tracking-[-.04em]">
+                      {price(p.prices[months] / months)}
+                      <small className="ml-1 text-[.45em] font-normal tracking-normal opacity-60">/mo</small>
                     </span>
-                    <span className={cn("mt-3 block text-sm", on ? "text-ink/70" : "text-dim")}>
-                      {s.cpu} CPU, {s.memoryGb} GB memory, {s.diskGb} GB disk
+                    <span className="mt-3 block text-sm opacity-70">
+                      {s.cpu} CPU, {s.diskGb} GB disk
                     </span>
-                  </button>
+                    {soldOut && <span className="caps mt-2 block text-warn">Sold out</span>}
+                  </Choice>
                 </CellReveal>
               );
             })}
           </div>
+          {!plan && <p className="mt-3 text-sm text-warn">Every {TIER[tier]} plan that fits {app.name} is sold out. Try the other tier or come back later.</p>}
         </Section>
 
-        <Section n={2} title="Region" note="Pick the one closest to your visitors.">
-          <div role="radiogroup" aria-label="Region" className="grid grid-cols-5 border-t border-l border-line max-[1400px]:grid-cols-3 max-[700px]:grid-cols-2">
-            {options.regions.map((r) => {
-              const on = r.code === region;
+        <Section n={3} title="Location" note="Pick the one closest to your visitors.">
+          <div role="radiogroup" aria-label="Location" className="grid grid-cols-5 border-t border-l border-line max-[1400px]:grid-cols-3 max-[700px]:grid-cols-2">
+            {offered.map((r) => {
+              const ok = !!plan?.available[months].includes(r.code);
               return (
-                <button
-                  key={r.code}
-                  type="button"
-                  role="radio"
-                  aria-checked={on}
-                  onClick={() => setRegion(r.code)}
-                  className={cn("border-r border-b border-line p-4 text-left transition-colors duration-300", on ? "bg-paper text-ink" : "hover:bg-raised")}
-                >
-                  <span className="block font-semibold">{r.name}</span>
-                  <span className={cn("block text-sm", on ? "text-ink/70" : "text-dim")}>{r.city}</span>
-                </button>
+                <div key={r.code} className="border-r border-b border-line">
+                  <Choice on={r.code === region} disabled={!ok} onClick={() => setRegion(r.code)} bare>
+                    <span className="block font-semibold">{r.name}</span>
+                    <span className="block min-h-5 text-sm opacity-70">{ok ? r.city : "Sold out"}</span>
+                  </Choice>
+                </div>
               );
             })}
           </div>
         </Section>
 
-        <Section n={3} title="Name" note="Used in the address. You can connect your own domain after setup.">
+        <Section n={4} title="Billing" note="Paid up front. Longer periods cost less per month.">
+          <div role="radiogroup" aria-label="Billing period" className="grid grid-cols-4 border-t border-l border-line max-[700px]:grid-cols-2">
+            {PERIODS.map((m) => {
+              const p = plan ?? inTier[0];
+              const saving = Math.round((1 - p.prices[m] / (p.prices[1] * m)) * 100);
+              return (
+                <div key={m} className="border-r border-b border-line">
+                  <Choice on={m === months} onClick={() => setMonths(m)} bare>
+                    <span className="block font-semibold">{PERIOD[m]}</span>
+                    <span className="mt-1 block text-sm opacity-70">{price(p.prices[m])}</span>
+                    <span className="block min-h-5 text-sm opacity-70">{saving > 0 ? `Save ${saving}%` : ""}</span>
+                  </Choice>
+                </div>
+              );
+            })}
+          </div>
+        </Section>
+
+        <Section n={5} title="Name" note="Used in the address. You can connect your own domain after setup.">
           <label className="flex h-12 max-w-[560px] items-center border border-line focus-within:border-paper">
             <input
               value={name}
@@ -191,6 +241,7 @@ function OrderForm({ app, options, taken }: { app: CatalogApp; options: OrderOpt
               onBlur={() => setTouched(true)}
               maxLength={32}
               spellCheck={false}
+              aria-label="Instance name"
               aria-invalid={touched && !!problem}
               aria-describedby="name-help"
               className="h-full min-w-0 flex-1 bg-transparent px-4 font-mono outline-none"
@@ -202,9 +253,9 @@ function OrderForm({ app, options, taken }: { app: CatalogApp; options: OrderOpt
           </p>
         </Section>
 
-        <Section n={4} title={`What you get with ${app.name}`}>
+        <Section n={6} title={`What you get with ${app.name}`}>
           <ul className="grid grid-cols-2 gap-x-8 gap-y-2.5 max-[700px]:grid-cols-1">
-            {[...app.features, "Its own server, not shared", "Daily backups, kept 7 days", "Updates with automatic rollback", "SSL on every address"].map((f) => (
+            {[...app.features, "Its own server, not shared", `Daily backups, kept ${info.backupDays} days`, "Updates with automatic rollback", "SSL on every address"].map((f) => (
               <li key={f} className="flex items-center gap-2.5 text-sm">
                 <Check strokeWidth={1.8} className="size-4 shrink-0 text-ok" />
                 {f}
@@ -223,35 +274,54 @@ function OrderForm({ app, options, taken }: { app: CatalogApp; options: OrderOpt
           <Row k="App">
             {app.name} {app.version}
           </Row>
-          <Row k="Size">
-            {chosen.name}, {chosen.cpu} CPU / {chosen.memoryGb} GB
-          </Row>
-          <Row k="Region">{where.name}</Row>
+          <Row k="Plan">{size ? `${TIER[tier]}, ${size.name}` : "Sold out"}</Row>
+          <Row k="Location">{where?.name ?? "None available"}</Row>
+          <Row k="Billing">{PERIOD[months]}</Row>
           <Row k="Address">
             <span className="font-mono text-sm break-all">
               {name || "…"}.{options.baseDomain}
             </span>
           </Row>
           <Row k="Backups">
-            <span className="text-ok">Included</span>
+            <span className="text-ok">Kept {info.backupDays} days</span>
           </Row>
-          <Row k="Due today">{money(0, chosen.currency)}</Row>
         </dl>
         <div className="flex items-end justify-between px-6 pt-5">
-          <span className="label">Then monthly</span>
-          <span className="text-[34px] leading-none font-bold tracking-[-.04em]">{money(chosen.price, chosen.currency)}</span>
+          <span className="label">Due today</span>
+          <span className="text-[34px] leading-none font-bold tracking-[-.04em]">{plan ? price(plan.prices[months]) : "n/a"}</span>
         </div>
         <div className="p-6">
-          <Button variant="primary" className="w-full" disabled={busy} onClick={submit}>
-            {busy ? "Starting" : `Start ${options.trialDays}-day free trial`} {!busy && <ArrowRight strokeWidth={1.6} />}
+          <Button variant="primary" className="w-full" disabled={busy || !plan} onClick={submit}>
+            {busy ? "Starting" : "Place order"} {!busy && <ArrowRight strokeWidth={1.6} />}
           </Button>
           {error && <p className="mt-3 text-sm text-bad">{error}</p>}
           <p className="mt-3 text-xs text-dim">
-            Cancel before the trial ends and you pay nothing. Billed monthly after that; cancel any time before renewal.
+            {months === 1 ? "Renews monthly" : `Renews every ${months} months`} at the same price. Cancel any time before renewal. No refunds.
           </p>
+          <p className="mt-2 text-xs text-warn">Preview: no payment is taken and the order is not saved yet.</p>
         </div>
       </Reveal>
     </div>
+  );
+}
+
+/** A selectable cell. `bare` leaves the borders to the wrapper (for cells that animate in on their own). */
+function Choice({ on, disabled, onClick, bare, children }: { on: boolean; disabled?: boolean; onClick: () => void; bare?: boolean; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={on}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        "block h-full w-full p-4 text-left transition-colors duration-300",
+        !bare && "border-r border-b border-line",
+        on ? "bg-paper text-ink" : disabled ? "cursor-not-allowed text-dim" : "hover:bg-raised",
+      )}
+    >
+      {children}
+    </button>
   );
 }
 

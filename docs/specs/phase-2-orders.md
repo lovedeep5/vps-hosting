@@ -1,6 +1,6 @@
 # Phase 2: catalog, ordering and fake payments
 
-Status: **catalog, prices and offers agreed 2026-12-15. Nothing here is built.** Step 2.1 starts on the owner's go-ahead.
+Status: catalog, prices and offers agreed 2026-12-15. **Step 2.1 is built**; 2.2 to 2.4 are not.
 
 ## Goal
 On the deployed site you can pick an app, a tier, a plan and a location, use welcome credit or a coupon, pay on a

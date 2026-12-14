@@ -5,14 +5,12 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { money, shortDate } from "@/lib/format";
+import { money, SIZE_ORDER, shortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { errText, instanceActions, toast, useApps, useInstances, useOrderOptions } from "@/stores";
 import type { Instance, SizeId } from "@vps/types";
 import { BASE } from "../nav";
 import { SIZE } from "../parts";
-
-const ORDER: SizeId[] = ["small", "medium", "large"];
 
 export function SettingsTab({ i }: { i: Instance }) {
   return (
@@ -36,10 +34,15 @@ function Resize({ i }: { i: Instance }) {
     loadApps();
   }, [loadOptions, loadApps]);
 
-  const minSize = apps?.find((a) => a.id === i.appId)?.minSize ?? "small";
-  const target = options?.sizes.find((s) => s.id === pick);
+  const minSize = apps?.find((a) => a.id === i.appId)?.minSize ?? "1gb";
+  // other plans of this instance's tier, priced monthly; sold out where the instance lives = not offered
+  const plans = options?.sizes.flatMap((s) => {
+    const p = options.plans.find((x) => x.tier === i.tier && x.size === s.id);
+    return p ? [{ ...s, price: p.prices[1], soldOut: !p.available[1].includes(i.region.code) }] : [];
+  });
+  const target = plans?.find((s) => s.id === pick);
   const blocked = i.status !== "running" || !!i.activeJob;
-  const smaller = pick && ORDER.indexOf(pick) < ORDER.indexOf(i.size);
+  const smaller = pick && SIZE_ORDER.indexOf(pick) < SIZE_ORDER.indexOf(i.size);
 
   return (
     <section className="border border-line p-6">
@@ -47,13 +50,13 @@ function Resize({ i }: { i: Instance }) {
       <p className="mt-1 max-w-[640px] text-sm text-dim">
         {SIZE[i.size]}, {money(i.monthlyPrice)} a month. Resizing backs up, moves the app to a new server and switches traffic. About a minute offline.
       </p>
-      {!options ? (
+      {!plans ? (
         <Skeleton className="mt-5 h-28 w-full max-w-[720px]" />
       ) : (
         <div role="radiogroup" aria-label="New size" className="mt-5 grid max-w-[720px] grid-cols-3 border-t border-l border-line max-[640px]:grid-cols-1">
-          {options.sizes.map((s) => {
+          {plans.map((s) => {
             const current = s.id === i.size;
-            const tooSmall = ORDER.indexOf(s.id) < ORDER.indexOf(minSize);
+            const tooSmall = SIZE_ORDER.indexOf(s.id) < SIZE_ORDER.indexOf(minSize);
             const on = pick === s.id;
             return (
               <button
@@ -61,7 +64,7 @@ function Resize({ i }: { i: Instance }) {
                 type="button"
                 role="radio"
                 aria-checked={on}
-                disabled={current || tooSmall || blocked}
+                disabled={current || tooSmall || s.soldOut || blocked}
                 onClick={() => setPick(s.id)}
                 className={cn(
                   "border-r border-b border-line p-4 text-left transition-colors disabled:cursor-not-allowed",
@@ -75,7 +78,7 @@ function Resize({ i }: { i: Instance }) {
                   <span className={cn("text-sm font-normal", on ? "text-ink/60" : "text-dim")}>/mo</span>
                 </span>
                 <span className={cn("mt-1 block text-xs", on ? "text-ink/70" : "text-dim")}>
-                  {tooSmall ? `${i.appName} needs ${SIZE[minSize].toLowerCase()} or larger` : `${s.cpu} CPU, ${s.memoryGb} GB, ${s.diskGb} GB disk`}
+                  {tooSmall ? `${i.appName} needs ${SIZE[minSize]} or more` : s.soldOut && !current ? "Sold out" : `${s.cpu} CPU, ${s.memoryGb} GB, ${s.diskGb} GB disk`}
                 </span>
               </button>
             );
@@ -84,7 +87,7 @@ function Resize({ i }: { i: Instance }) {
       )}
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button variant="primary" size="sm" disabled={!target || blocked} onClick={() => setOpen(true)}>
-          {target ? `Resize to ${target.name.toLowerCase()}` : "Pick a new size"}
+          {target ? `Resize to ${target.name}` : "Pick a new size"}
         </Button>
         {blocked && <span className="text-sm text-dim">{i.activeJob ? "Wait for the current task to finish." : "Start the instance to resize it."}</span>}
       </div>
@@ -92,7 +95,7 @@ function Resize({ i }: { i: Instance }) {
         <ConfirmDialog
           open={open}
           onOpenChange={setOpen}
-          title={`Resize ${i.name} to ${target.name.toLowerCase()}?`}
+          title={`Resize ${i.name} to ${target.name}?`}
           confirmText="Back up and resize"
           onConfirm={async () => {
             await instanceActions.resize(i.id, target.id);

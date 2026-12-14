@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, bigserial, boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { bigint, bigserial, boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 /**
  * Transactional outbox. A state change and the job it triggers are written in the same
@@ -86,4 +86,72 @@ export const notificationPrefs = pgTable("notification_prefs", {
   userId: text("user_id").primaryKey(),
   prefs: jsonb("prefs").$type<Record<string, boolean>>().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ---- catalog: what we sell and the servers that can fill it (apps/api/src/catalog.ts) ----------------
+// Money is in US cents. Seeded once from @vps/types/seed; after that admin edits are the truth.
+
+export const plans = pgTable("plans", {
+  size: text("size").primaryKey(), // "4gb"
+  name: text("name").notNull(),
+  cpu: integer("cpu").notNull(),
+  memoryGb: integer("memory_gb").notNull(),
+  diskGb: integer("disk_gb").notNull(),
+});
+
+export const locations = pgTable("locations", {
+  code: text("code").primaryKey(),
+  name: text("name").notNull(),
+  city: text("city"),
+  sort: integer("sort").notNull(),
+});
+
+export const tierPlans = pgTable(
+  "tier_plans",
+  {
+    tier: text("tier", { enum: ["standard", "premium"] }).notNull(),
+    size: text("size").notNull(),
+    onSale: boolean("on_sale").notNull().default(true),
+    minProfit: integer("min_profit").notNull(),
+    price1: integer("price_1").notNull(),
+    price3: integer("price_3").notNull(),
+    price6: integer("price_6").notNull(),
+    price12: integer("price_12").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.tier, t.size] })],
+);
+
+export const offers = pgTable("offers", {
+  id: text("id").primaryKey(),
+  tier: text("tier", { enum: ["standard", "premium"] }).notNull(),
+  size: text("size").notNull(),
+  region: text("region").notNull(),
+  provider: text("provider", { enum: ["digitalocean", "hetzner", "interserver", "lightsail"] }).notNull(),
+  sku: text("sku").notNull(),
+  cpu: integer("cpu").notNull(),
+  memoryGb: integer("memory_gb").notNull(),
+  diskGb: integer("disk_gb").notNull(),
+  arch: text("arch", { enum: ["x86", "arm"] }).notNull().default("x86"),
+  cost: integer("cost").notNull(),
+  priority: integer("priority").notNull().default(0),
+  enabled: boolean("enabled").notNull().default(true),
+  inStock: boolean("in_stock").notNull().default(true),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const priceHistory = pgTable("price_history", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  byUserId: text("by_user_id").notNull(),
+  tier: text("tier", { enum: ["standard", "premium"] }).notNull(),
+  size: text("size").notNull(),
+  months: integer("months").notNull(),
+  from: integer("from_price").notNull(),
+  to: integer("to_price").notNull(),
+});
+
+/** Single-row platform settings, e.g. key "fees". */
+export const settings = pgTable("settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").$type<Record<string, number>>().notNull(),
 });

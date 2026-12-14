@@ -20,6 +20,8 @@ import type {
   Size,
   SizeId,
 } from "@vps/types";
+import { seedCatalog } from "@vps/types/seed";
+import { SIZE, SIZE_ORDER } from "@/lib/format";
 import { mockCatalog } from "./data";
 
 const sec = 1000;
@@ -27,21 +29,10 @@ const min = 60 * sec;
 const hour = 60 * min;
 const day = 24 * hour;
 
-export const SIZES: Size[] = [
-  { id: "small", name: "Small", cpu: 1, memoryGb: 2, diskGb: 40, price: 700, currency: "USD" },
-  { id: "medium", name: "Medium", cpu: 2, memoryGb: 4, diskGb: 80, price: 1300, currency: "USD" },
-  { id: "large", name: "Large", cpu: 4, memoryGb: 8, diskGb: 160, price: 2400, currency: "USD" },
-];
-
-export const REGIONS: Region[] = [
-  { code: "de-fsn", name: "Germany", city: "Falkenstein" },
-  { code: "fi-hel", name: "Finland", city: "Helsinki" },
-  { code: "us-ash", name: "US East", city: "Ashburn" },
-  { code: "us-hil", name: "US West", city: "Hillsboro" },
-  { code: "sg-sin", name: "Singapore", city: "Singapore" },
-];
-
-export const ORDER_OPTIONS: OrderOptions = { sizes: SIZES, regions: REGIONS, baseDomain: "yourbrand.com", trialDays: 7 };
+const catalog = seedCatalog();
+export const SIZES: Size[] = catalog.sizes;
+export const REGIONS: Region[] = catalog.regions;
+export const BASE_DOMAIN = "yourbrand.com";
 
 // ---- job definitions -------------------------------------------------------
 
@@ -155,7 +146,7 @@ function nightly(now: number, version: string, baseMb: number, extra: Backup[] =
 }
 
 function seed(now: number): Db {
-  const germany = REGIONS[0];
+  const europe = REGIONS.find((r) => r.code === "eu")!;
   const instances: Instance[] = [
     {
       id: "ins_analytics",
@@ -163,15 +154,16 @@ function seed(now: number): Db {
       appId: "umami",
       appName: "Umami",
       appVersion: "2.13",
-      size: "small",
-      region: germany,
+      size: "2gb",
+      tier: "standard",
+      region: europe,
       domain: "analytics.yourbrand.com",
       ipv4: "203.0.113.31",
       status: "running",
       health: "down",
       downSince: iso(now - 12 * min),
       lastBackupAt: iso(lastNight(now)),
-      monthlyPrice: 700,
+      monthlyPrice: 1200,
       createdAt: iso(now - 64 * day),
     },
     {
@@ -180,15 +172,16 @@ function seed(now: number): Db {
       appId: "uptime-kuma",
       appName: "Uptime Kuma",
       appVersion: "1.23.13",
-      size: "small",
-      region: germany,
+      size: "2gb",
+      tier: "standard",
+      region: europe,
       domain: "status.example.com",
       ipv4: "203.0.113.18",
       status: "running",
       health: "healthy",
       updateAvailable: { from: "1.23.13", to: "2.0.0" },
       lastBackupAt: iso(lastNight(now)),
-      monthlyPrice: 700,
+      monthlyPrice: 1200,
       createdAt: iso(now - 121 * day),
     },
     {
@@ -197,14 +190,15 @@ function seed(now: number): Db {
       appId: "ghost",
       appName: "Ghost",
       appVersion: "6.0",
-      size: "medium",
-      region: germany,
+      size: "4gb",
+      tier: "standard",
+      region: europe,
       domain: "my-blog.yourbrand.com",
       ipv4: "203.0.113.24",
       status: "running",
       health: "healthy",
       lastBackupAt: iso(lastNight(now)),
-      monthlyPrice: 1300,
+      monthlyPrice: 1500,
       createdAt: iso(now - 152 * day),
     },
   ];
@@ -397,31 +391,32 @@ export function getJob(d: Db, id: string): Job {
 
 // ---- mutations ---------------------------------------------------------------
 
-export function createInstance(d: Db, now: number, input: CreateInstanceInput, pricing?: { sizes: Size[]; trialDays: number }): Instance {
+export function createInstance(d: Db, now: number, input: CreateInstanceInput, options: OrderOptions): Instance {
   const app = mockCatalog.find((a) => a.id === input.appId);
   if (!app || app.license.commercialHosting !== "yes") throw new Error("That app cannot be installed.");
   const name = input.name.trim().toLowerCase();
   if (!/^[a-z][a-z0-9-]{1,30}[a-z0-9]$/.test(name)) throw new Error("Use 3-32 lowercase letters, numbers and dashes.");
   if (d.instances.some((i) => i.name === name)) throw new Error(`You already have an instance called ${name}.`);
-  const size = (pricing?.sizes ?? SIZES).find((s) => s.id === input.size) ?? SIZES[0];
-  const region = REGIONS.find((r) => r.code === input.region) ?? REGIONS[0];
+  const plan = options.plans.find((p) => p.tier === input.tier && p.size === input.size);
+  const region = options.regions.find((r) => r.code === input.region);
+  if (!plan || !region || !plan.available[input.months].includes(region.code)) throw new Error("That plan is sold out there. Pick another.");
   const id = `ins_${d.seq++}`;
-  const domain = `${name}.${ORDER_OPTIONS.baseDomain}`;
+  const domain = `${name}.${options.baseDomain}`;
   const inst: Instance = {
     id,
     name,
     appId: app.id,
     appName: app.name,
     appVersion: app.version,
-    size: size.id,
+    size: input.size,
+    tier: input.tier,
     region,
     domain,
     ipv4: `203.0.113.${40 + (d.seq % 200)}`,
     status: "ordered",
     health: "unknown",
-    monthlyPrice: size.price,
+    monthlyPrice: Math.round(plan.prices[input.months] / input.months),
     createdAt: iso(now),
-    trialEndsAt: (pricing?.trialDays ?? ORDER_OPTIONS.trialDays) > 0 ? iso(now + (pricing?.trialDays ?? ORDER_OPTIONS.trialDays) * day) : undefined,
   };
   d.instances.push(inst);
   d.backups[id] = [];
@@ -526,17 +521,16 @@ export function startInstance(d: Db, now: number, id: string): Job {
   return startJob(d, now, i, "start");
 }
 
-/** Moves the app to a server of another size. `sizes` carries current prices (from admin pricing). */
-export function startResize(d: Db, now: number, id: string, to: SizeId, sizes: Size[]): Job {
+/** Moves the app to another plan of the same tier. `options` carries current prices and stock. */
+export function startResize(d: Db, now: number, id: string, to: SizeId, options: OrderOptions): Job {
   const i = findInstance(d, id);
   if (i.status !== "running") throw new Error("Start the instance before resizing it.");
   if (i.size === to) throw new Error("The instance is already this size.");
   const app = mockCatalog.find((a) => a.id === i.appId);
-  const order: SizeId[] = ["small", "medium", "large"];
-  if (app && order.indexOf(to) < order.indexOf(app.minSize)) throw new Error(`${i.appName} needs at least a ${app.minSize} server.`);
-  const size = sizes.find((s) => s.id === to);
-  if (!size) throw new Error("That size is not on sale.");
-  const job = startJob(d, now, i, "resize", size.name.toLowerCase(), { toSize: to, price: size.price });
+  if (app && SIZE_ORDER.indexOf(to) < SIZE_ORDER.indexOf(app.minSize)) throw new Error(`${i.appName} needs at least the ${SIZE[app.minSize]} plan.`);
+  const plan = options.plans.find((p) => p.tier === i.tier && p.size === to);
+  if (!plan || !plan.available[1].includes(i.region.code)) throw new Error("That plan is sold out there.");
+  const job = startJob(d, now, i, "resize", SIZE[to], { toSize: to, price: plan.prices[1] });
   d.backups[id] = [{ id: `bk_${d.seq++}`, at: iso(now), sizeMb: (d.backups[id]?.[0]?.sizeMb ?? 20) + 1, kind: "manual", appVersion: i.appVersion }, ...(d.backups[id] ?? [])];
   i.status = "updating";
   return job;

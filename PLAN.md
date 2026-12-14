@@ -81,7 +81,7 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [x] 1.6 Account and profile settings: name, password, devices and two-step sign-in (authenticator app + backup codes) on Clerk; email preferences saved by the API (`notification_prefs`)
 
 **Phase 2: Ordering with fake payments** (spec: `docs/specs/phase-2-orders.md`)
-- 2.1 Plans, locations, offers, prices and stock served by the API; admin pricing on real data (pulled from 7.5)
+- [x] 2.1 Plans, locations, offers, prices and stock served by the API (`/order/options`, `/admin/pricing`); admin Plans and pricing and the order form (tier, plan, location, period, sold out) on real data (pulled from 7.5). Stock and costs are set by hand until the provider drivers; adding new offers or plans comes with those drivers
 - 2.2 Order and test checkout (fake payment driver) with welcome credit and coupons, instance record created
 - 2.3 Simulated provisioning and order status (stands in until Phase 3)
 - 2.4 Billing lifecycle: renewal, failed payment, suspend, cancel

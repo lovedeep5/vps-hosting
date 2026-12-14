@@ -78,6 +78,11 @@ export function authenticate(db: Db, opts: AuthOptions) {
   };
 }
 
+/** preHandler for platform staff routes (/admin). Everyone else gets 403. */
+export async function requireStaff(req: FastifyRequest, reply: FastifyReply) {
+  if (!req.caller.staff) return fail(reply, 403, "This is for platform staff.");
+}
+
 /** preHandler for team-admin-only routes (billing, buying, deleting). Members get 403. */
 export async function requireTeamAdmin(req: FastifyRequest, reply: FastifyReply) {
   if (req.caller.role !== "admin") return fail(reply, 403, "Only team admins can do this.");

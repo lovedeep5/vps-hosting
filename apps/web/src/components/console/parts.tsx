@@ -7,13 +7,12 @@ import { CellReveal, CountUp, Reveal } from "@/components/motion";
 import { describe, StatusTag, type Tone } from "@/components/dashboard/status";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { dayTime, money, shortDate } from "@/lib/format";
+import { dayTime, money, shortDate, SIZE } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useInstances } from "@/stores";
 import type { ActivityEvent, BillingSummary, Instance } from "@vps/types";
 import { BASE } from "./nav";
 
-export const SIZE = { small: "Small", medium: "Medium", large: "Large" } as const;
 const DOT: Record<Tone, string> = { ok: "bg-ok", warn: "bg-warn", bad: "bg-bad", info: "bg-info" };
 const TEXT: Record<Tone, string> = { ok: "text-ok", warn: "text-warn", bad: "text-bad", info: "text-info" };
 
@@ -277,3 +276,5 @@ export function GetStarted() {
 }
 
 export { StatusTag };
+
+export { SIZE };
