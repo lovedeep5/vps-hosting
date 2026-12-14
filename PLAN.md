@@ -14,18 +14,21 @@ Rules:
 | Topic | Decision |
 |---|---|
 | Domains | `app.<brand>` dashboard; `*.<brand>` for instances; users can connect their own domain from the dashboard |
-| Providers | Hetzner first, then DigitalOcean, InterServer, AWS Lightsail, behind one `ProviderDriver` interface (add one at a time) |
+| Providers | DigitalOcean first (India region), then Hetzner, InterServer, AWS Lightsail, behind one `ProviderDriver` interface (add one at a time). Decided 2026-12-14 |
 | Pricing | Provider price x 1.33, rounded up. Markup editable from admin (per tier and provider), with price history |
 | Tiers | Our own tiers (S/M/L...) mapped to provider, region, and SKU. Not a direct mapping of provider sizes |
 | Launch apps | 2 apps. n8n is **pending license** (see section 5). Second app: simple, TBD |
 | Repo | https://github.com/lovedeep5/vps-hosting.git (monorepo: `web`, `api`, `worker`, `agent` + shared packages) |
 | Queue | BullMQ on Redis + Postgres outbox |
-| Backup storage | S3-compatible (AWS S3, Cloudflare R2, etc.) |
+| Backup storage | Cloudflare R2 (S3-compatible), encrypted with restic. Decided 2026-12-14 |
 | Trial | 5-10 days |
 | Cancellation | At end of billing period, or during trial |
 | Refunds | None |
 | Data retention | 30 days after subscription end, then deleted |
-| Payments / Auth | Stripe / Clerk |
+| Payments / Auth | Stripe / Clerk. No Stripe account yet: build against a **fake payment driver** that sends the same events, swap later |
+| App templates | Stored in the database, edited in the admin area. One Compose file per app with our settings in `x-app` keys |
+| Updates | Pinned versions only. Tested by us, rolled out about a week after release, inside the customer's maintenance window |
+| n8n size | Starts at 2 GB on Postgres (no SQLite plan). Queue mode is a bigger option |
 | CI/CD | Dokploy deploys **our control-plane app only**. It never touches customer servers |
 
 ## 3. Architecture (summary)
@@ -35,10 +38,11 @@ Rules:
 - **Events:** each state change writes to Postgres and an `outbox` in one transaction; a relay publishes to BullMQ. Idempotent workers, backoff retries, dead-letter queue, admin retry.
 - **Schedulers (cron):** backups, update checks, usage, dunning, cleanup, retention deletes.
 - **Realtime:** WebSocket/SSE gateway fed by Redis pub/sub (status, progress, logs).
-- **Agent (Go binary) on every customer VPS:** connects outbound to the control plane. Runs `docker compose`, writes `.env`, takes backups, health checks, streams logs and metrics, manages Caddy for SSL and custom domains. Per-server token; commands signed by the control plane.
-- **Provisioning:** provider driver creates VM, cloud-init installs Docker and the agent, Cloudflare DNS record, agent registers, app template deploys.
+- **Agent (Go binary) on every customer VPS:** connects outbound to the control plane. **Desired state:** the control plane stores what each instance should be (template version, settings, domains, running or not); the agent pulls it and brings the server in line (idempotent, catches up after being offline, random delay between check-ins). Runs `docker compose`, takes snapshots and backups, health checks, streams logs and metrics, manages Caddy. Per-server token.
+- **Provisioning:** provider driver creates a VM from our pre-built server image (Docker, agent, Caddy, btrfs data disk, small swap file; built with Packer), Cloudflare DNS record, agent registers, app deploys. One folder (btrfs subvolume) per instance.
 - **Resource state machine:** `ordered > provisioning > deploying > running > updating > failed > suspended > deleted`.
-- **Update saga:** backup > pull image > recreate > health check > automatic rollback on failure.
+- **Every change (update, settings, add-on):** stop briefly > snapshot > apply > health check > automatic rollback of code and data together.
+- **Backups:** instant local snapshots before changes; nightly database dumps + restic to R2 (check the dump finished before keeping it); weekly automatic test restore.
 - **Observability:** Sentry, Prometheus/Grafana, Loki, Uptime Kuma, PostHog.
 - **Security:** envelope-encrypted secrets (never shown again after save), RBAC, audit log, rate limits.
 
@@ -75,21 +79,24 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [x] 1.5 Dashboard home: served by `apps/api` (instances, usage, billing total, activity, notifications), empty until Phases 3-6 fill them
 - [x] 1.6 Account and profile settings: name, password, devices and two-step sign-in (authenticator app + backup codes) on Clerk; email preferences saved by the API (`notification_prefs`)
 
-**Phase 2: Catalog and ordering**
-- 2.1 App catalog page
-- 2.2 App detail and plan/size picker
-- 2.3 Stripe checkout and webhook handling (with trial)
-- 2.4 Order confirmation and status page
+**Phase 2: Ordering with fake payments** (spec: `docs/specs/phase-2-orders.md`)
+- 2.1 Catalog, sizes, regions and prices served by the API
+- 2.2 Order and test checkout (fake payment driver), instance record created
+- 2.3 Simulated provisioning and order status (stands in until Phase 3)
+- 2.4 Billing lifecycle: trial end, renewal, failed payment, suspend, cancel
 
-**Phase 2.5: App template spec (BRAINSTORM LATER, see section 6)**
-- Design the template format and package the first 2 apps against it. Must be settled before Phase 3.4.
+**Phase 2.5: Template system** (design in section 6; spec before building)
+- 2.5.1 Template format and validation
+- 2.5.2 Admin editor: paste Compose file or Docker Hub command, review, versions (draft, tested, published, retired)
+- 2.5.3 First two apps: Uptime Kuma and n8n on Postgres (n8n hidden until licence approval)
 
 **Phase 3: Provisioning pipeline (the core)**
-- 3.1 Provider driver (Hetzner) and cloud-init
-- 3.2 Agent: registration and heartbeat
-- 3.3 DNS and SSL
+- 3.1 DigitalOcean driver and pre-built server image
+- 3.2 Agent: registration, heartbeat, desired state
+- 3.3 DNS and SSL (Caddy)
 - 3.4 Template engine and first deploy
 - 3.5 Real-time progress to UI, retries and failure handling
+- 3.6 Automatic template test: throwaway server, install, health, memory measurement, backup, restore, upgrade
 
 **Phase 4: Instances**
 - 4.1 Instances list page
@@ -99,15 +106,15 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 
 **Phase 5: Operations**
 - 5.1 Environment variables
-- 5.2 Manual backup, then scheduled backups
+- 5.2 Manual backup, then scheduled backups (database dumps + restic to R2)
 - 5.3 Restore (with preview of what gets overwritten)
-- 5.4 Update with automatic backup and rollback
+- 5.4 Update with snapshot and rollback, maintenance windows, gradual rollout, new-version watcher
 - 5.5 Custom domain connect
 - 5.6 Resize and delete (30-day retention)
 
 **Phase 6: Billing**
-- 6.1 Billing page and Stripe portal
-- 6.2 Failed payments, dunning, suspend, resume
+- 6.1 Stripe driver replaces the fake one; Stripe portal
+- 6.2 Stripe webhooks mapped to the same payment events; dunning emails
 - 6.3 Cancellation and data export
 
 **Phase 7: Admin**
@@ -119,7 +126,8 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - 7.6 Analytics (MRR, churn, usage)
 
 **Phase 8: More providers**
-- DigitalOcean, InterServer, Lightsail: one at a time, verifying API coverage first
+- Hetzner, InterServer, Lightsail: one at a time, verifying API coverage first
+- Custom image (any Docker Hub image as a private one-container template): after Phase 5, on the same pipeline
 
 **Phase 9: Hardening and launch**
 - 9.1 Email notifications
@@ -134,26 +142,28 @@ Cross-cutting for every step: audit logging, error handling, tests.
 - Every catalog template has a license field (`commercial_hosting: yes | no | pending` plus a link). Apps without `yes` cannot be enabled.
 - Candidate second app (verify each license first): Ghost (MIT), Uptime Kuma, Plausible, Umami.
 
-## 6. Brainstorm later: App template system
-Goal: adding or removing an app should be very easy for any Docker image.
+## 6. App template system
+Goal: adding, testing, changing and retiring an app is easy, and every app behaves the same way.
 
-Research so far (not yet verified against official repos): Dokploy, Coolify, Runtipi, CapRover, and Umbrel/ZimaOS all use a plain Docker Compose file plus a small manifest, kept in a git repo of per-app folders.
-
-Direction to discuss:
-- Plain Compose file plus our own manifest (YAML/JSON).
-- Manifest fields: metadata and logo; license status; min tier and architecture; variables (text, secret, generated, domain) with generators; backup volumes and dump commands; health check; post-deploy URL; update policy and upgrade paths.
-- Templates live in a git repo, are validated against a schema, and sync into the DB. Admin enables or disables each app.
-- CI per template: lint the schema, boot in a throwaway container, check the health endpoint.
-- Complex apps (queues, workers, special upgrade steps) need per-app hooks. Promise "apps we have tested", not "any Docker image".
-- Reuse: use Dokploy/Coolify catalogs as reference only. **Verify the license of the Dokploy templates repo and Coolify's templates directory first**, and write our own manifests with credit. App license is a separate check.
-- Unchecked: Cloudron's packaging model (mature backup and upgrade handling), Umbrel manifest details.
+- **One file per app:** a Compose file with images pinned to exact versions, plus our settings in `x-app` keys.
+- **`x-app` holds:** name, logo, category, licence status, main service and port, health check, smallest size, typed settings (text, choice, yes/no, secret, generated once, domain) and what changing each needs (restart or migration), data to back up and how, add-ons, actions (for example reset admin password), extra proxy settings (long-lived connections).
+- **Magic variables** (generated passwords, the app's address) so most Compose files need no extra form.
+- **Add-ons** (Postgres first): declared in one line; the platform runs and backs them up. Switching one on an existing instance only when the template ships a tested migration.
+- **Hooks** are declarative ("when healthy, run this in container X"), with a script only when unavoidable.
+- **Versions:** draft > tested > published > retired. A published version never changes. Saving never touches running instances; they update on request or in their maintenance window.
+- **Checks on save:** no `privileged`, host network, host folder mounts or public ports.
+- **Retire and delete:** a retired app is hidden from new orders and keeps running for existing customers; it cannot be deleted while in use.
+- **Custom images** (later): a private one-container template. Start, stop, logs, env, domain, update, file backups and rollback; database-safe backups and actions are only promised for our tested templates.
+- **Reuse:** other catalogs as reference only; verify their licences first and write our own templates.
 
 ## 7. Open questions
 1. Brand name and domain
 2. Country, legal entity, currencies (decides Stripe account, tax: GST/VAT). Research needed
 3. ~~Trial: card required upfront?~~ Yes, decided in U.10. Spending cap on trial servers to limit abuse (recommended)
-4. Can users choose the server region, or a single default for now?
-5. Second launch app
+4. ~~Choose region?~~ Yes, the order screen has a region choice (India first)
+10. Bring your own backup bucket (optional, later)?
+11. Real DigitalOcean cost per size, to set prices before launch
+5. ~~Second launch app~~ Uptime Kuma (verify its licence before enabling)
 6. ~~Single login per account, or team members per instance?~~ Teams, decided in Phase 1: Clerk Organizations; admins and members
 7. Solo or team (affects step scoping)
 8. Margin check: 33% markup is about 25% gross margin before Stripe fees, backup storage, bandwidth, and support. Revisit pricing once costs are known. Admin markup control exists for this
