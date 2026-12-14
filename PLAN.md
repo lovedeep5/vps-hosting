@@ -15,13 +15,13 @@ Rules:
 |---|---|
 | Domains | `app.<brand>` dashboard; `*.<brand>` for instances; users can connect their own domain from the dashboard |
 | Providers | DigitalOcean first (India region), then Hetzner, InterServer, AWS Lightsail, behind one `ProviderDriver` interface (add one at a time). Decided 2026-12-14 |
-| Pricing | Provider price x 1.33, rounded up. Markup editable from admin (per tier and provider), with price history |
+| Pricing | Billing monthly, 3 months, 6 months or yearly, paid up front. Markup on provider cost: 50 / 43 / 37 / 30% by default, minimum 30%. Admin can change markup or type a price per plan and period, with history |
 | Tiers | Our own tiers (S/M/L...) mapped to provider, region, and SKU. Not a direct mapping of provider sizes |
 | Launch apps | 2 apps. n8n is **pending license** (see section 5). Second app: simple, TBD |
 | Repo | https://github.com/lovedeep5/vps-hosting.git (monorepo: `web`, `api`, `worker`, `agent` + shared packages) |
 | Queue | BullMQ on Redis + Postgres outbox |
 | Backup storage | Cloudflare R2 (S3-compatible), encrypted with restic. Decided 2026-12-14 |
-| Trial | 5-10 days |
+| Trial | Admin-controlled: on/off for the platform and per plan, length, which periods, limit per team. Default 7 days, one per team |
 | Cancellation | At end of billing period, or during trial |
 | Refunds | None |
 | Data retention | 30 days after subscription end, then deleted |
@@ -80,7 +80,7 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [x] 1.6 Account and profile settings: name, password, devices and two-step sign-in (authenticator app + backup codes) on Clerk; email preferences saved by the API (`notification_prefs`)
 
 **Phase 2: Ordering with fake payments** (spec: `docs/specs/phase-2-orders.md`)
-- 2.1 Catalog, sizes, regions and prices served by the API
+- 2.1 Catalog, plans and regions served by the API; admin pricing and trial settings on real data (pulled from 7.5)
 - 2.2 Order and test checkout (fake payment driver), instance record created
 - 2.3 Simulated provisioning and order status (stands in until Phase 3)
 - 2.4 Billing lifecycle: trial end, renewal, failed payment, suspend, cancel
@@ -166,5 +166,5 @@ Goal: adding, testing, changing and retiring an app is easy, and every app behav
 5. ~~Second launch app~~ Uptime Kuma (verify its licence before enabling)
 6. ~~Single login per account, or team members per instance?~~ Teams, decided in Phase 1: Clerk Organizations; admins and members
 7. Solo or team (affects step scoping)
-8. Margin check: 33% markup is about 25% gross margin before Stripe fees, backup storage, bandwidth, and support. Revisit pricing once costs are known. Admin markup control exists for this
+8. Margin check: 30% markup (yearly) is about 23% gross margin and 50% (monthly) about 33%, before Stripe fees, backup storage, bandwidth, and support. Revisit pricing once costs are known. Admin markup control exists for this
 9. Provider API research per provider before its phase (InterServer in particular is unverified)
