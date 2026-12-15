@@ -3,9 +3,10 @@
 import { Search } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { buttonVariants } from "@/components/ui/button";
+import { inputClass } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
 import { useAccount } from "@/stores";
 
@@ -123,4 +124,24 @@ export function AdminGate({ children }: { children: React.ReactNode }) {
       </div>
     );
   return <>{children}</>;
+}
+
+/** Number box that keeps what is being typed ("9." or empty) while storing minor units (scale 100). */
+export function NumberInput({ label, value, scale = 100, onChange, className }: { label: string; value: number; scale?: number; onChange: (v: number) => void; className?: string }) {
+  const [text, setText] = useState<string | null>(null);
+  return (
+    <input
+      aria-label={label}
+      aria-invalid={!(value >= 0) || undefined}
+      inputMode="decimal"
+      value={text ?? (Number.isFinite(value) ? String(value / scale) : "")}
+      onChange={(e) => {
+        setText(e.target.value);
+        const n = Number(e.target.value);
+        onChange(e.target.value.trim() === "" || !Number.isFinite(n) ? NaN : scale === 1 ? n : Math.round(n * scale));
+      }}
+      onBlur={() => setText(null)}
+      className={cn(inputClass, "h-9 px-2 font-mono text-sm", className ?? "w-20")}
+    />
+  );
 }

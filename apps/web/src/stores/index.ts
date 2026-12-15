@@ -8,6 +8,8 @@ import {
   appsApi,
   backupsApi,
   billingApi,
+  checkoutApi,
+  creditApi,
   domainsApi,
   envApi,
   instancesApi,
@@ -40,7 +42,16 @@ import type {
   BillingDetails,
   BillingSummary,
   CatalogApp,
+  CheckoutSession,
+  Coupon,
+  CouponInput,
   CreateInstanceInput,
+  CreateInstanceResult,
+  CreditInfo,
+  CreditSettings,
+  Quote,
+  QuoteRequest,
+  TestCardInput,
   Domain,
   EnvVar,
   Instance,
@@ -57,11 +68,14 @@ import type {
 } from "@vps/types";
 import { create } from "zustand";
 import { createKeyedResource, createResource, reloadAll as reloadAllStores } from "./resource";
+import { errText } from "./toast";
 
 const reloadAllReset = () => void reloadAllStores({ reset: true });
 
 export { IDLE, reloadAll, type Entry, type LoadStatus } from "./resource";
 export { errText, toast, useToasts } from "./toast";
+/** Orders are real but there are no servers yet: tabs that need one say so. */
+export { ORDERS_ONLY } from "@/api";
 
 // ---- account-wide ----------------------------------------------------------
 
@@ -70,7 +84,7 @@ export const useInstances = createResource<
   {
     restarting: Record<string, boolean>;
     restart: (id: string) => Promise<void>;
-    create: (input: CreateInstanceInput) => Promise<Instance>;
+    create: (input: CreateInstanceInput) => Promise<CreateInstanceResult>;
     remove: (id: string) => Promise<void>;
     upsert: (i: Instance) => void;
   }
@@ -97,11 +111,14 @@ export const useInstances = createResource<
     useBilling.getState().load();
   },
   create: async (input) => {
-    const inst = await instancesApi.create(input);
-    get().upsert(inst);
-    if (inst.activeJob) watchJob(inst.activeJob.id);
-    useBilling.getState().load();
-    return inst;
+    const result = await instancesApi.create(input);
+    if (result.next === "done") {
+      get().upsert(result.instance);
+      if (result.instance.activeJob) watchJob(result.instance.activeJob.id);
+      useBilling.getState().load();
+      useCredit.getState().load();
+    }
+    return result;
   },
 }));
 
@@ -121,6 +138,43 @@ export const useAccount = createResource<Account>(accountApi.me);
 export const useApps = createResource<CatalogApp[]>(appsApi.list);
 export const useActivity = createResource<ActivityEvent[]>(activityApi.list);
 export const useOrderOptions = createResource<OrderOptions>(orderApi.options);
+export const useCredit = createResource<CreditInfo | null>(creditApi.mine);
+
+/** The total shown while ordering. Only the newest answer is kept, so typing a code quickly cannot show a stale total. */
+export const useQuote = create<{ quote: Quote | null; status: "idle" | "loading" | "ready" | "error"; error: string | null; ask: (r: QuoteRequest) => Promise<void> }>()((set) => {
+  let latest = 0;
+  return {
+    quote: null,
+    status: "idle",
+    error: null,
+    ask: async (req) => {
+      const mine = ++latest;
+      set({ status: "loading", error: null });
+      try {
+        const quote = await orderApi.quote(req);
+        if (mine === latest) set({ quote, status: "ready" });
+      } catch (e) {
+        if (mine === latest) set({ status: "error", error: errText(e) });
+      }
+    },
+  };
+});
+
+export const useCheckout = createKeyedResource<CheckoutSession>(checkoutApi.get);
+export const checkoutActions = {
+  pay: async (id: string, card: TestCardInput) => {
+    try {
+      return await checkoutApi.pay(id, card);
+    } finally {
+      useCheckout.getState().load(id);
+      useCredit.getState().load();
+    }
+  },
+  cancel: async (id: string) => {
+    await checkoutApi.cancel(id);
+    useCheckout.getState().load(id);
+  },
+};
 
 // ---- per instance (keyed by instance id) ----------------------------------------
 
@@ -322,6 +376,17 @@ export const useAdminApps = createResource<AdminApp[], { setEnabled: (id: string
 export const usePricing = createResource<PricingConfig, { save: (p: PricingConfig) => Promise<void> }>(adminApi.pricing, (set) => ({
   save: async (p) => set({ data: await adminApi.savePricing(p) }),
 }));
+
+export const useCoupons = createResource<Coupon[], { save: (id: string | null, c: CouponInput) => Promise<void> }>(adminApi.coupons, (set) => ({
+  save: async (id, c) => set({ data: await adminApi.saveCoupon(id, c) }),
+}));
+export const useCreditSettings = createResource<CreditSettings, { save: (c: CreditSettings) => Promise<void>; grant: (email: string, amount: number, days: number) => Promise<void> }>(
+  adminApi.credit,
+  (set) => ({
+    save: async (c) => set({ data: await adminApi.saveCredit(c) }),
+    grant: (email, amount, days) => adminApi.grantCredit(email, amount, days),
+  }),
+);
 
 export const useAdminUser = createKeyedResource<AdminUserDetail>(adminApi.user);
 export const useAdminInstance = createKeyedResource<AdminInstanceDetail>(adminApi.instance);

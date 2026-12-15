@@ -1,13 +1,33 @@
 // Plans, locations, server offers and prices: stored in Postgres, edited by staff, read by the order form.
 // The rules (profit, which server we buy, sold out) live in @vps/types/pricing, shared with the web.
 import type { FastifyInstance } from "fastify";
-import { and, asc, desc, eq, locations, offers, plans, priceHistory, settings, sqlTag, tierPlans, users, type Db } from "@vps/db";
+import { and, asc, catalogApps, desc, eq, locations, offers, plans, priceHistory, settings, sqlTag, tierPlans, users, type Db } from "@vps/db";
 import { orderOptions, PERIODS } from "@vps/types/pricing";
 import { seedCatalog } from "@vps/types/seed";
 import type { OrderOptions, PricingConfig } from "@vps/types";
 import { requireStaff } from "./auth.ts";
+import { paymentDriver } from "./payments.ts";
 
 const FEES_KEY = "fees";
+
+/** The apps customers can order, as the web mock catalog has them. n8n and Plausible wait for licence approval. */
+const STARTING_APPS = [
+  { id: "ghost", name: "Ghost", version: "6.0", minSize: "1gb", enabled: true },
+  { id: "uptime-kuma", name: "Uptime Kuma", version: "1.23.13", minSize: "1gb", enabled: true },
+  { id: "umami", name: "Umami", version: "2.13", minSize: "1gb", enabled: true },
+  { id: "gitea", name: "Gitea", version: "1.22", minSize: "1gb", enabled: true },
+  { id: "vaultwarden", name: "Vaultwarden", version: "1.32", minSize: "1gb", enabled: true },
+  { id: "nextcloud", name: "Nextcloud", version: "30.0", minSize: "4gb", enabled: true },
+  { id: "listmonk", name: "Listmonk", version: "4.1", minSize: "1gb", enabled: true },
+  { id: "metabase", name: "Metabase", version: "0.51", minSize: "4gb", enabled: false },
+  { id: "plausible", name: "Plausible", version: "2.1", minSize: "1gb", enabled: false },
+  { id: "n8n", name: "n8n", version: "1.70", minSize: "2gb", enabled: false },
+];
+
+/** Adds any starting app that is missing; never changes one that exists (admin may have switched it). */
+export async function seedApps(db: Db) {
+  await db.insert(catalogApps).values(STARTING_APPS).onConflictDoNothing();
+}
 
 /** Writes the starting catalog into an empty database. Never touches a catalog that already exists. */
 export async function seedDatabase(db: Db) {
@@ -108,7 +128,7 @@ function problem(body: PricingConfig | undefined, current: PricingConfig): strin
 
 /** Register inside the authenticated scope. */
 export function catalogRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
-  api.get("/order/options", async (): Promise<OrderOptions> => orderOptions(await loadPricing(db), baseDomain));
+  api.get("/order/options", async (): Promise<OrderOptions> => ({ ...orderOptions(await loadPricing(db), baseDomain), testPayments: paymentDriver().name === "fake" }));
 
   api.get("/admin/pricing", { preHandler: requireStaff }, async (): Promise<PricingConfig> => loadPricing(db));
 

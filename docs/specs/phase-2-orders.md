@@ -1,6 +1,6 @@
 # Phase 2: catalog, ordering and fake payments
 
-Status: catalog, prices and offers agreed 2026-12-15. **Step 2.1 is built**; 2.2 to 2.4 are not.
+Status: catalog, prices and offers agreed 2026-12-15. **Steps 2.1 and 2.2 are built**; 2.3 and 2.4 are not.
 
 ## Goal
 On the deployed site you can pick an app, a tier, a plan and a location, use welcome credit or a coupon, pay on a
@@ -95,11 +95,14 @@ for an IPv4 address. AWS Lightsail can be added to Premium later.
 
 ### Welcome credit
 - $5 for each new customer, expiring 3 days after signup, with a countdown in the console.
-- It is money off the first order, on any tier, plan or period. The rest is paid by card.
+- It is money off the first order, on any tier or period, for plans of 2 GB and up. **The 1 GB plan gets no welcome
+  credit** (it is our cheapest to run; the minimum plan size is an admin setting). The rest is paid by card.
+- Credit that an admin gives to one customer works on any plan.
 - Renewals are at full price.
 - Once per person and once per card.
 - Admin settings: on/off, amount, days. Admin can also give credit to a particular customer.
-- It is used up only when a payment succeeds.
+- It is used up only when a payment succeeds. A declined card, or a card already used for a welcome credit, leaves it
+  untouched.
 
 ### Promo coupons
 - Discount: percent or fixed amount.

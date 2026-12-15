@@ -13,7 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { shortDate } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
-import { errText, IDLE, instanceActions, toast, useInstance, useInstances } from "@/stores";
+import { errText, ORDERS_ONLY, IDLE, instanceActions, toast, useInstance, useInstances } from "@/stores";
 import type { Instance } from "@vps/types";
 import { BASE } from "../nav";
 import { SIZE } from "../parts";
@@ -22,6 +22,7 @@ import { DomainsTab } from "./domains-tab";
 import { EnvTab } from "./env-tab";
 import { JobProgress } from "./job-progress";
 import { LogsTab } from "./logs-tab";
+import { NoServer } from "./no-server";
 import { OverviewTab } from "./overview-tab";
 import { SettingsTab } from "./settings-tab";
 
@@ -117,7 +118,6 @@ function Ready({ i }: { i: Instance }) {
           </div>
           <p className="mt-1.5 text-dim">
             {i.appName} {i.appVersion} on {SIZE[i.size]} in {i.region.name}.{" "}
-            {i.trialEndsAt && <span className="text-paper">Free trial until {shortDate(i.trialEndsAt)}.</span>}
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5">
@@ -169,12 +169,18 @@ function Ready({ i }: { i: Instance }) {
       </div>
 
       <div role="tabpanel">
-        {tab === "overview" && <OverviewTab i={i} now={now} />}
-        {tab === "backups" && <BackupsTab i={i} now={now} />}
-        {tab === "env" && <EnvTab i={i} />}
-        {tab === "domains" && <DomainsTab i={i} />}
-        {tab === "logs" && <LogsTab i={i} />}
-        {tab === "settings" && <SettingsTab i={i} />}
+        {ORDERS_ONLY && tab !== "settings" ? (
+          <NoServer i={i} what={tab === "overview" ? undefined : TABS.find((t) => t.id === tab)?.label} />
+        ) : (
+          <>
+            {tab === "overview" && <OverviewTab i={i} now={now} />}
+            {tab === "backups" && <BackupsTab i={i} now={now} />}
+            {tab === "env" && <EnvTab i={i} />}
+            {tab === "domains" && <DomainsTab i={i} />}
+            {tab === "logs" && <LogsTab i={i} />}
+            {tab === "settings" && <SettingsTab i={i} />}
+          </>
+        )}
       </div>
     </>
   );

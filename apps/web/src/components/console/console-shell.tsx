@@ -10,6 +10,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/toaster";
 import { cn } from "@/lib/utils";
 import { BillingBanner } from "./billing-banner";
+import { CreditBanner } from "./credit-banner";
 import { CommandSearch } from "./command-search";
 import { titleFor, type Area } from "./nav";
 import { Notifications } from "./notifications";
@@ -99,6 +100,7 @@ export function ConsoleShell({ children, area = "console" }: { children: React.R
         {area === "console" && (
           <Suspense fallback={null}>
             <BillingBanner />
+            <CreditBanner />
           </Suspense>
         )}
         <main id="main" tabIndex={-1} className="flex-1 outline-none px-8 pt-8 pb-24 max-[640px]:px-4 max-[640px]:pt-6">{children}</main>

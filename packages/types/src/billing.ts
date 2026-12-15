@@ -17,7 +17,9 @@ export interface BillingLine {
   price: number;
   /** ISO date of the next charge */
   renewsAt: string;
-  trialEndsAt?: string;
+  /** billing period in months and what one period costs (after any discount), minor units */
+  months?: number;
+  periodPrice?: number;
   /** set when cancelled: no further charges; the server stops on this date */
   cancelAt?: string;
 }
@@ -32,6 +34,10 @@ export interface Invoice {
   status: "paid" | "open" | "failed";
   /** link to the PDF (hosted by the payment provider) */
   pdfUrl?: string;
+  /** what the charge was for, e.g. "my-site, 3 months" */
+  description?: string;
+  /** discount and credit taken off, minor units */
+  discount?: number;
 }
 
 /** "past_due": a charge failed and we are retrying; "suspended": retries ran out, instances are paused (data kept). */

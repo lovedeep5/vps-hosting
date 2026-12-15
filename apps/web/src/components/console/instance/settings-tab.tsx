@@ -7,7 +7,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { money, SIZE_ORDER, shortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { errText, instanceActions, toast, useApps, useInstances, useOrderOptions } from "@/stores";
+import { errText, ORDERS_ONLY, instanceActions, toast, useApps, useInstances, useOrderOptions } from "@/stores";
 import type { Instance, SizeId } from "@vps/types";
 import { BASE } from "../nav";
 import { SIZE } from "../parts";
@@ -15,7 +15,7 @@ import { SIZE } from "../parts";
 export function SettingsTab({ i }: { i: Instance }) {
   return (
     <div className="grid gap-6">
-      <Resize i={i} />
+      {!ORDERS_ONLY && <Resize i={i} />}
       <Cancel i={i} />
       <Delete i={i} />
     </div>
@@ -117,7 +117,7 @@ function Resize({ i }: { i: Instance }) {
 function Cancel({ i }: { i: Instance }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const ends = i.trialEndsAt ? "when the trial ends" : "at the end of this billing month";
+  const ends = "at the end of the paid period";
 
   if (i.cancelAt)
     return (
@@ -163,7 +163,7 @@ function Cancel({ i }: { i: Instance }) {
           toast(`${i.name} is cancelled.`);
         }}
       >
-        <p>It runs until {i.trialEndsAt ? `your trial ends on ${shortDate(i.trialEndsAt)}` : "the end of this billing month"} and you are not charged again.</p>
+        <p>It runs until the end of the period you paid for, and you are not charged again. There are no refunds.</p>
         <p>You can undo this any time before then.</p>
       </ConfirmDialog>
     </section>

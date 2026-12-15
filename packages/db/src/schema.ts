@@ -155,3 +155,175 @@ export const settings = pgTable("settings", {
   key: text("key").primaryKey(),
   value: jsonb("value").$type<Record<string, number>>().notNull(),
 });
+
+// ---- ordering: apps, instances, subscriptions, invoices, payments, credit and coupons -----------------
+// (apps/api/src/orders.ts, payments.ts). Money is in US cents. One team (Clerk org) = one customer.
+
+export const catalogApps = pgTable("apps", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  version: text("version").notNull(),
+  minSize: text("min_size").notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+});
+
+/** Payment details per team. The card is only a brand, last 4 and a fingerprint; the fake driver has no real card. */
+export const customers = pgTable("customers", {
+  orgId: text("org_id").primaryKey(),
+  cardBrand: text("card_brand"),
+  cardLast4: text("card_last4"),
+  cardFingerprint: text("card_fingerprint"),
+  /** test card that works now but is declined at renewal */
+  cardFailsAtRenewal: boolean("card_fails_at_renewal").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const instances = pgTable(
+  "instances",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull(),
+    createdBy: text("created_by").notNull(),
+    name: text("name").notNull(),
+    appId: text("app_id").notNull(),
+    tier: text("tier", { enum: ["standard", "premium"] }).notNull(),
+    size: text("size").notNull(),
+    region: text("region").notNull(),
+    months: integer("months").notNull(),
+    status: text("status").notNull().default("ordered"),
+    /** the server option we picked and what it costs us per month (never shown to customers) */
+    offerId: text("offer_id").notNull(),
+    offerCost: integer("offer_cost").notNull(),
+    cancelAt: timestamp("cancel_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("instances_org_idx").on(t.orgId),
+    // the name becomes name.<our domain>, so it is unique across the platform while the instance exists
+    uniqueIndex("instances_name_live_idx").on(t.name).where(sql`${t.deletedAt} is null`),
+  ],
+);
+
+export const subscriptions = pgTable(
+  "subscriptions",
+  {
+    id: text("id").primaryKey(),
+    instanceId: text("instance_id").notNull(),
+    orgId: text("org_id").notNull(),
+    months: integer("months").notNull(),
+    /** what one period costs, fixed at the order; renewals charge this */
+    price: integer("price").notNull(),
+    periodStart: timestamp("period_start", { withTimezone: true }).notNull(),
+    periodEnd: timestamp("period_end", { withTimezone: true }).notNull(),
+    status: text("status", { enum: ["active", "past_due", "cancelled", "ended"] }).notNull().default("active"),
+    couponId: text("coupon_id"),
+    /** payments the coupon still covers; null = every payment */
+    couponPaymentsLeft: integer("coupon_payments_left"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("subscriptions_instance_idx").on(t.instanceId), index("subscriptions_org_idx").on(t.orgId)],
+);
+
+export const invoices = pgTable(
+  "invoices",
+  {
+    id: text("id").primaryKey(),
+    number: bigserial("number", { mode: "number" }).notNull(),
+    orgId: text("org_id").notNull(),
+    subscriptionId: text("subscription_id").notNull(),
+    description: text("description").notNull(),
+    /** what was charged to the card */
+    amount: integer("amount").notNull(),
+    /** coupon and credit taken off */
+    discount: integer("discount").notNull().default(0),
+    status: text("status", { enum: ["paid", "open", "failed"] }).notNull(),
+    issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("invoices_org_idx").on(t.orgId)],
+);
+
+/** Every payment event handled, so the same event arriving twice changes nothing the second time. */
+export const paymentEvents = pgTable("payment_events", {
+  id: text("id").primaryKey(),
+  type: text("type").notNull(),
+  orgId: text("org_id"),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const checkoutSessions = pgTable(
+  "checkout_sessions",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull(),
+    userId: text("user_id").notNull(),
+    /** the order as chosen (CreateInstanceInput, name normalised) and the quote shown for it */
+    input: jsonb("input").$type<Record<string, unknown>>().notNull(),
+    quote: jsonb("quote").$type<Record<string, unknown>>().notNull(),
+    couponId: text("coupon_id"),
+    creditId: text("credit_id"),
+    status: text("status", { enum: ["open", "paid", "cancelled"] }).notNull().default("open"),
+    error: text("error"),
+    instanceId: text("instance_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("checkout_sessions_org_idx").on(t.orgId)],
+);
+
+export const credits = pgTable(
+  "credits",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    kind: text("kind", { enum: ["welcome", "granted"] }).notNull(),
+    amount: integer("amount").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    /** the card that paid the order it was used on (welcome credit: once per card) */
+    cardFingerprint: text("card_fingerprint"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("credits_user_idx").on(t.userId),
+    uniqueIndex("credits_welcome_user_idx").on(t.userId).where(sql`${t.kind} = 'welcome'`),
+    uniqueIndex("credits_welcome_card_idx").on(t.cardFingerprint).where(sql`${t.kind} = 'welcome' and ${t.usedAt} is not null`),
+  ],
+);
+
+export const coupons = pgTable(
+  "coupons",
+  {
+    id: text("id").primaryKey(),
+    code: text("code").notNull(),
+    kind: text("kind", { enum: ["percent", "fixed"] }).notNull(),
+    value: integer("value").notNull(),
+    applies: text("applies", { enum: ["first", "count", "every"] }).notNull(),
+    count: integer("count"),
+    tiers: jsonb("tiers").$type<string[]>(),
+    sizes: jsonb("sizes").$type<string[]>(),
+    periods: jsonb("periods").$type<number[]>(),
+    startsAt: timestamp("starts_at", { withTimezone: true }),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    maxUses: integer("max_uses"),
+    oncePerCustomer: boolean("once_per_customer").notNull().default(false),
+    newCustomersOnly: boolean("new_customers_only").notNull().default(false),
+    allowStacking: boolean("allow_stacking").notNull().default(false),
+    enabled: boolean("enabled").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("coupons_code_idx").on(t.code)],
+);
+
+export const couponRedemptions = pgTable(
+  "coupon_redemptions",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    couponId: text("coupon_id").notNull(),
+    orgId: text("org_id").notNull(),
+    userId: text("user_id").notNull(),
+    invoiceId: text("invoice_id").notNull(),
+    discount: integer("discount").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("coupon_redemptions_coupon_idx").on(t.couponId), uniqueIndex("coupon_redemptions_invoice_idx").on(t.invoiceId)],
+);

@@ -3,6 +3,7 @@ import {
   BarChart3,
   Boxes,
   CreditCard,
+  Gift,
   Globe2,
   LayoutGrid,
   ScrollText,
@@ -11,6 +12,7 @@ import {
   Settings,
   Shield,
   Tags,
+  Ticket,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -53,7 +55,7 @@ export const AREAS: Record<Area, AreaConfig> = {
         items: [
           { href: BASE, label: "Overview", icon: LayoutGrid, match: (p) => p === BASE },
           { href: `${BASE}/instances`, label: "Instances", icon: Server, match: under(`${BASE}/instances`), badge: "instances" },
-          { href: `${BASE}/apps`, label: "Apps", icon: Boxes, match: (p) => p.startsWith(`${BASE}/apps`) || p.startsWith(`${BASE}/new`) },
+          { href: `${BASE}/apps`, label: "Apps", icon: Boxes, match: (p) => p.startsWith(`${BASE}/apps`) || p.startsWith(`${BASE}/new`) || p.startsWith(`${BASE}/checkout`) },
           { href: `${BASE}/billing`, label: "Billing", icon: CreditCard, match: under(`${BASE}/billing`), teamAdminOnly: true },
         ],
       },
@@ -85,6 +87,8 @@ export const AREAS: Record<Area, AreaConfig> = {
         items: [
           { href: `${ADMIN}/catalog`, label: "Catalog", icon: Boxes, match: under(`${ADMIN}/catalog`) },
           { href: `${ADMIN}/pricing`, label: "Pricing", icon: Tags, match: under(`${ADMIN}/pricing`) },
+          { href: `${ADMIN}/coupons`, label: "Coupons", icon: Ticket, match: under(`${ADMIN}/coupons`) },
+          { href: `${ADMIN}/credit`, label: "Credit", icon: Gift, match: under(`${ADMIN}/credit`) },
           { href: `${ADMIN}/providers`, label: "Providers", icon: Globe2, match: under(`${ADMIN}/providers`) },
           { href: `${ADMIN}/audit`, label: "Audit log", icon: ScrollText, match: under(`${ADMIN}/audit`) },
         ],

@@ -60,6 +60,8 @@ export interface OrderOptions {
   sizes: Size[];
   regions: Region[];
   plans: PlanChoice[];
+  /** payments are the test checkout: no money moves */
+  testPayments?: boolean;
 }
 
 export interface CreateInstanceInput {
@@ -69,6 +71,8 @@ export interface CreateInstanceInput {
   region: string; // Region.code
   tier: TierId;
   months: Months;
+  /** promo code typed on the order form */
+  coupon?: string;
 }
 
 export interface Instance {
@@ -95,11 +99,9 @@ export interface Instance {
   ipv4: string;
   /** ISO time the instance was ordered */
   createdAt: string;
-  /** ISO time the free trial ends; absent once paid */
-  trialEndsAt?: string;
   /** long-running work in progress (setup, update, restore, backup, resize...); poll jobsApi.get */
   activeJob?: { id: string; kind: JobKind };
-  /** set when the user cancelled: the server stops on this date (end of the paid period or trial), then data is kept 30 days */
+  /** set when the user cancelled: the server stops on this date (end of the paid period), then data is kept 30 days */
   cancelAt?: string;
   /** why we paused it (status "suspended") */
   suspendedReason?: "payment" | "abuse";

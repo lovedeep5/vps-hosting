@@ -8,6 +8,7 @@ import { clerkAccount, clerkAuth } from "./auth-clerk";
 import { clerkTeam } from "./team-clerk";
 import * as admin from "@/mocks/admin";
 import * as db from "@/mocks/db";
+import * as sales from "@/mocks/orders";
 import { SIZE_ORDER } from "@/lib/format";
 import type {
   AdminApp,
@@ -39,7 +40,16 @@ import type {
   BillingDetails,
   BillingSummary,
   CatalogApp,
+  CheckoutSession,
+  Coupon,
+  CouponInput,
   CreateInstanceInput,
+  CreateInstanceResult,
+  CreditInfo,
+  CreditSettings,
+  Quote,
+  QuoteRequest,
+  TestCardInput,
   Domain,
   EnvVar,
   Instance,
@@ -54,6 +64,8 @@ import type {
 const enc = encodeURIComponent;
 /** Endpoints apps/api already serves: real whenever the API is configured (see USE_API), else as before. */
 const MOCK_LIVE = USE_MOCKS && !USE_API;
+/** Orders, billing and checkout are real once the API is live, but there are no real servers until Phase 3: tabs that need one say so. */
+export const ORDERS_ONLY = USE_API;
 
 /** Copy of `o` without `keys` (mock side: strip admin-only fields). */
 function without<T extends object, K extends keyof T>(o: T, ...keys: K[]): Omit<T, K> {
@@ -84,23 +96,23 @@ export const instancesApi = {
     MOCK_LIVE ? mock(({ scenario, now }) => (scenario === "empty" ? [] : db.getDb(now).instances.map(billed))) : http("/instances"),
 
   get: (id: string): Promise<Instance> =>
-    USE_MOCKS
+    MOCK_LIVE
       ? mock(({ scenario, now }) => {
           if (scenario === "empty") throw new db.NotFound("That instance does not exist.");
           return billed(db.findInstance(db.getDb(now), id));
         })
       : http(`/instances/${enc(id)}`),
 
-  /** Orders a new instance. In production this goes through checkout first; resolves with the instance in "provisioning". */
-  create: async (input: CreateInstanceInput): Promise<Instance> => {
-    if (!USE_MOCKS) return http("/instances", { method: "POST", body: JSON.stringify(input) });
+  /** Orders a new instance: pay at the checkout page, or done at once when a card is on file or nothing is due. */
+  create: async (input: CreateInstanceInput): Promise<CreateInstanceResult> => {
+    if (!MOCK_LIVE) return http("/instances", { method: "POST", body: JSON.stringify(input) });
     const options = await orderChoices();
-    return mock(({ now }) => db.createInstance(db.getDb(now), now, input, options));
+    return mock(({ now }) => sales.placeOrder(now, input, options));
   },
 
   /** Deletes the server and its backups. Cannot be undone. */
   remove: (id: string): Promise<void> =>
-    USE_MOCKS ? mock(({ now }) => db.deleteInstance(db.getDb(now), id)) : http(`/instances/${enc(id)}`, { method: "DELETE" }),
+    MOCK_LIVE ? mock(({ now }) => db.deleteInstance(db.getDb(now), id)) : http(`/instances/${enc(id)}`, { method: "DELETE" }),
 
   /** Restarts the app and resolves with the instance's new state. */
   restart: (id: string): Promise<Instance> =>
@@ -124,13 +136,13 @@ export const instancesApi = {
     return mock(({ now }) => db.startResize(db.getDb(now), now, id, size, options));
   },
 
-  /** Cancels at the end of the paid period (or trial). The server keeps running until then. */
+  /** Cancels at the end of the paid period. The server keeps running until then. */
   cancel: (id: string): Promise<Instance> =>
-    USE_MOCKS ? mock(({ now }) => db.cancelInstance(db.getDb(now), now, id)) : http(`/instances/${enc(id)}/cancel`, { method: "POST" }),
+    MOCK_LIVE ? mock(({ now }) => db.cancelInstance(db.getDb(now), now, id)) : http(`/instances/${enc(id)}/cancel`, { method: "POST" }),
 
   /** Undoes a cancellation before it takes effect. */
   resume: (id: string): Promise<Instance> =>
-    USE_MOCKS ? mock(({ now }) => db.resumeInstance(db.getDb(now), id)) : http(`/instances/${enc(id)}/resume`, { method: "POST" }),
+    MOCK_LIVE ? mock(({ now }) => db.resumeInstance(db.getDb(now), id)) : http(`/instances/${enc(id)}/resume`, { method: "POST" }),
 
   metrics: (id: string): Promise<InstanceMetrics> =>
     USE_MOCKS
@@ -222,6 +234,28 @@ export const appsApi = {
 
 export const orderApi = {
   options: orderChoices,
+  /** The total for a choice, with a promo code and any credit. */
+  quote: async (req: QuoteRequest): Promise<Quote> => {
+    if (!MOCK_LIVE) return http("/order/quote", { method: "POST", body: JSON.stringify(req) });
+    const options = await orderChoices();
+    return mock(({ now }) => sales.quote(now, req, options).quote);
+  },
+};
+
+/** The test checkout page (fake payments: no money moves). */
+export const checkoutApi = {
+  get: (id: string): Promise<CheckoutSession> => (MOCK_LIVE ? mock(({ now }) => sales.session(now, id)) : http(`/test-pay/sessions/${enc(id)}`)),
+  pay: async (id: string, card: TestCardInput): Promise<{ instanceId: string }> => {
+    if (!MOCK_LIVE) return http(`/test-pay/sessions/${enc(id)}/pay`, { method: "POST", body: JSON.stringify(card) });
+    const options = await orderChoices();
+    return mock(({ now }) => sales.pay(now, id, card, options));
+  },
+  cancel: (id: string): Promise<void> => (MOCK_LIVE ? mock(({ now }) => sales.cancelCheckout(now, id)) : http(`/test-pay/sessions/${enc(id)}/cancel`, { method: "POST" })),
+};
+
+export const creditApi = {
+  /** The credit the signed-in person can still use, or null. */
+  mine: (): Promise<CreditInfo | null> => (MOCK_LIVE ? mock(({ scenario, now }) => (scenario === "empty" ? null : sales.myCredit(now))) : http("/me/credit")),
 };
 
 export const usageApi = {
@@ -436,6 +470,15 @@ export const adminApi = {
     USE_MOCKS
       ? mock(({ now }) => admin.setProviderPaused(now, providerId, paused))
       : http(`/admin/providers/${enc(providerId)}`, { method: "PATCH", body: JSON.stringify({ paused }) }),
+  coupons: (): Promise<Coupon[]> => (MOCK_LIVE ? mock(({ scenario, now }) => (scenario === "empty" ? [] : sales.listCoupons(now))) : http("/admin/coupons")),
+  /** Creates a coupon (`id` null) or changes one. Resolves with the whole list. */
+  saveCoupon: (id: string | null, c: CouponInput): Promise<Coupon[]> =>
+    MOCK_LIVE ? mock(({ now }) => sales.saveCoupon(now, id, c)) : http(id ? `/admin/coupons/${enc(id)}` : "/admin/coupons", { method: id ? "PUT" : "POST", body: JSON.stringify(c) }),
+  credit: (): Promise<CreditSettings> => (MOCK_LIVE ? mock(({ now }) => sales.creditSettings(now)) : http("/admin/credit")),
+  saveCredit: (c: CreditSettings): Promise<CreditSettings> =>
+    MOCK_LIVE ? mock(({ now }) => sales.saveCreditSettings(now, c)) : http("/admin/credit", { method: "PUT", body: JSON.stringify(c) }),
+  grantCredit: (email: string, amount: number, days: number): Promise<void> =>
+    MOCK_LIVE ? mock(({ now }) => sales.grantCredit(now, email, amount, days)) : http<{ ok: true }>("/admin/credit/grant", { method: "POST", body: JSON.stringify({ email, amount, days }) }).then(() => undefined),
   savePricing: (p: PricingConfig): Promise<PricingConfig> =>
     MOCK_LIVE ? mock(({ now }) => admin.savePricing(now, p)) : http("/admin/pricing", { method: "PUT", body: JSON.stringify(p) }),
 };

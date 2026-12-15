@@ -4,6 +4,7 @@ export type * from "./instances.ts";
 export type * from "./overview.ts";
 export type * from "./catalog.ts";
 export type * from "./billing.ts";
+export type * from "./orders.ts";
 export type * from "./account.ts";
 export type * from "./admin.ts";
 export type * from "./health.ts";

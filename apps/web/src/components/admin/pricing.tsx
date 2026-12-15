@@ -5,14 +5,14 @@ import { PageTitle, PanelHead } from "@/components/console/parts";
 import { LoadError } from "@/components/shell/load-error";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { inputClass, Switch } from "@/components/ui/field";
+import { Switch } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { longDate, money, SIZE, TIER } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { errText, toast, usePricing } from "@/stores";
 import { PERIODS, pickOffer, profitPerMonth, suggestPrice } from "@vps/types/pricing";
 import type { Months, Offer, PlanPricing, PricingConfig, TierId } from "@vps/types";
-import { FilterTabs, td, th } from "./ui";
+import { FilterTabs, NumberInput, td, th } from "./ui";
 
 const PERIOD: Record<Months, string> = { 1: "Monthly", 3: "3 months", 6: "6 months", 12: "Yearly" };
 const PROVIDER: Record<Offer["provider"], string> = { digitalocean: "DigitalOcean", hetzner: "Hetzner", interserver: "InterServer", lightsail: "Lightsail" };
@@ -350,25 +350,5 @@ function Labelled({ label, children }: { label: string; children: React.ReactNod
       <span className="text-dim">{label}</span>
       {children}
     </div>
-  );
-}
-
-/** Number box that keeps what is being typed ("9." or empty) while storing minor units (scale 100). */
-function NumberInput({ label, value, scale = 100, onChange }: { label: string; value: number; scale?: number; onChange: (v: number) => void }) {
-  const [text, setText] = useState<string | null>(null);
-  return (
-    <input
-      aria-label={label}
-      aria-invalid={!(value >= 0) || undefined}
-      inputMode="decimal"
-      value={text ?? (Number.isFinite(value) ? String(value / scale) : "")}
-      onChange={(e) => {
-        setText(e.target.value);
-        const n = Number(e.target.value);
-        onChange(e.target.value.trim() === "" || !Number.isFinite(n) ? NaN : scale === 1 ? n : Math.round(n * scale));
-      }}
-      onBlur={() => setText(null)}
-      className={cn(inputClass, "h-9 w-20 px-2 font-mono text-sm")}
-    />
   );
 }

@@ -536,11 +536,11 @@ export function startResize(d: Db, now: number, id: string, to: SizeId, options:
   return job;
 }
 
-/** Cancel at the end of the paid period (or when the trial ends). Nothing is charged after that. */
+/** Cancel at the end of the paid period. Nothing is charged after that. */
 export function cancelInstance(d: Db, now: number, id: string): Instance {
   const i = findInstance(d, id);
   if (i.cancelAt) throw new Error("This instance is already cancelled.");
-  i.cancelAt = i.trialEndsAt ?? `${nextFirst(now)}T00:00:00.000Z`;
+  i.cancelAt = `${nextFirst(now)}T00:00:00.000Z`;
   return i;
 }
 
@@ -618,7 +618,7 @@ export function logs(d: Db, now: number, id: string): LogLine[] {
 
 export function billingDetails(d: Db, now: number, state: BillingState = "ok"): BillingDetails {
   const renews = nextFirst(now);
-  const total = d.instances.filter((i) => !i.trialEndsAt).reduce((s, i) => s + i.monthlyPrice, 0);
+  const total = d.instances.reduce((s, i) => s + i.monthlyPrice, 0);
   const failedAt = iso(now - (state === "suspended" ? 9 : 2) * day);
   const pastDue =
     state === "ok"
@@ -642,8 +642,7 @@ export function billingDetails(d: Db, now: number, state: BillingState = "ok"): 
       appName: i.appName,
       size: i.size,
       price: i.monthlyPrice,
-      renewsAt: i.trialEndsAt ? i.trialEndsAt.slice(0, 10) : renews,
-      trialEndsAt: i.trialEndsAt,
+      renewsAt: renews,
       cancelAt: i.cancelAt,
     })),
   };

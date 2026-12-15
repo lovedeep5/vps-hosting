@@ -10,9 +10,10 @@ import { CellReveal, Reveal } from "@/components/motion";
 import { LoadError } from "@/components/shell/load-error";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { money, SIZE, SIZE_ORDER, TIER } from "@/lib/format";
+import { longDate, money, SIZE, SIZE_ORDER, TIER } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { errText, toast, useApps, useInstances, useOrderOptions } from "@/stores";
+import { errText, toast, useApps, useCredit, useInstances, useOrderOptions, useQuote } from "@/stores";
+import { useNow } from "@/lib/use-now";
 import { PERIODS } from "@vps/types/pricing";
 import type { CatalogApp, Months, OrderOptions, SizeId, TierId } from "@vps/types";
 import { BASE } from "./nav";
@@ -104,6 +105,14 @@ export function NewInstance({ appId }: { appId: string }) {
 function OrderForm({ app, options, taken }: { app: CatalogApp; options: OrderOptions; taken: string[] }) {
   const router = useRouter();
   const create = useInstances((s) => s.create);
+  const credit = useCredit((s) => s.data);
+  const loadCredit = useCredit((s) => s.load);
+  const quote = useQuote((s) => s.quote);
+  const quoteStatus = useQuote((s) => s.status);
+  const ask = useQuote((s) => s.ask);
+  const now = useNow();
+  const [typed, setTyped] = useState("");
+  const [applied, setApplied] = useState("");
   const [wantTier, setTier] = useState<TierId>("standard");
   const [wantSize, setSize] = useState<SizeId>("4gb");
   const [wantRegion, setRegion] = useState("");
@@ -131,15 +140,25 @@ function OrderForm({ app, options, taken }: { app: CatalogApp; options: OrderOpt
   const problem = nameProblem(name, taken);
   const price = (v: number) => money(Math.round(v), options.currency);
 
+  useEffect(() => void loadCredit(), [loadCredit]);
+  // the total follows the choice and the code that was applied
+  const planSize = plan?.size;
+  useEffect(() => {
+    if (planSize) void ask({ appId: app.id, size: planSize, tier, months, coupon: applied || undefined });
+  }, [ask, app.id, planSize, tier, months, applied]);
+  const q = quote && quoteStatus !== "error" ? quote : null;
+  const due = q ? q.total : plan?.prices[months];
+
   const submit = async () => {
     setTouched(true);
     if (problem || !plan || !region) return;
     setBusy(true);
     setError(null);
     try {
-      const inst = await create({ appId: app.id, name, size: plan.size, region, tier, months });
-      toast(`${inst.name} is being set up. This takes about five minutes.`);
-      router.push(`${BASE}/instances/${inst.id}`);
+      const r = await create({ appId: app.id, name, size: plan.size, region, tier, months, coupon: applied || undefined });
+      if (r.next === "checkout") return void router.push(r.url);
+      toast(`${r.instance.name} is ordered.`);
+      router.push(`${BASE}/instances/${r.instance.id}`);
     } catch (e) {
       setError(errText(e));
       setBusy(false);
@@ -285,9 +304,53 @@ function OrderForm({ app, options, taken }: { app: CatalogApp; options: OrderOpt
             <span className="text-ok">Kept {info.backupDays} days</span>
           </Row>
         </dl>
+        <div className="px-6 pt-4">
+          <form
+            className="flex h-11 items-stretch border border-line focus-within:border-paper"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setApplied(typed.trim());
+            }}
+          >
+            <input
+              value={typed}
+              onChange={(e) => setTyped(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))}
+              placeholder="Promo code"
+              aria-label="Promo code"
+              maxLength={32}
+              spellCheck={false}
+              className="min-w-0 flex-1 bg-transparent px-3 font-mono text-sm outline-none placeholder:text-dim"
+            />
+            <button type="submit" className="caps border-l border-line px-4 text-dim transition-colors hover:text-paper">
+              {applied && applied === typed.trim() ? "Applied" : "Apply"}
+            </button>
+          </form>
+          {q?.couponError && applied && <p className="mt-2 text-sm text-warn">{q.couponError}</p>}
+        </div>
+        {plan && (
+          <dl className="px-6 pt-3">
+            <Row k="Price">{price(plan.prices[months])}</Row>
+            {q && q.couponDiscount > 0 && (
+              <Row k={`Code ${q.coupon?.code ?? ""}`}>
+                <span className="text-ok">-{price(q.couponDiscount)}</span>
+              </Row>
+            )}
+            {q && q.creditUsed > 0 && (
+              <Row k="Welcome credit">
+                <span className="text-ok">-{price(q.creditUsed)}</span>
+              </Row>
+            )}
+          </dl>
+        )}
+        {credit && q && q.creditUsed > 0 && (
+          <p className="px-6 pt-3 text-xs text-dim">
+            {credit.kind === "welcome" ? "Welcome credit" : "Credit"} runs out {now ? timeLeft(credit.expiresAt, now) : ""}, on {longDate(credit.expiresAt)}.
+          </p>
+        )}
+        {q?.creditNote && <p className="px-6 pt-3 text-xs text-dim">{q.creditNote}</p>}
         <div className="flex items-end justify-between px-6 pt-5">
           <span className="label">Due today</span>
-          <span className="text-[34px] leading-none font-bold tracking-[-.04em]">{plan ? price(plan.prices[months]) : "n/a"}</span>
+          <span className={cn("text-[34px] leading-none font-bold tracking-[-.04em] transition-opacity duration-300", quoteStatus === "loading" && "opacity-40")}>{due != null ? price(due) : "n/a"}</span>
         </div>
         <div className="p-6">
           <Button variant="primary" className="w-full" disabled={busy || !plan} onClick={submit}>
@@ -297,7 +360,7 @@ function OrderForm({ app, options, taken }: { app: CatalogApp; options: OrderOpt
           <p className="mt-3 text-xs text-dim">
             {months === 1 ? "Renews monthly" : `Renews every ${months} months`} at the same price. Cancel any time before renewal. No refunds.
           </p>
-          <p className="mt-2 text-xs text-warn">Preview: no payment is taken and the order is not saved yet.</p>
+          {options.testPayments && <p className="mt-2 text-xs text-warn">Test payments: no money is taken.</p>}
         </div>
       </Reveal>
     </div>
@@ -335,6 +398,16 @@ function Section({ n, title, note, children }: { n: number; title: string; note?
       {children}
     </Reveal>
   );
+}
+
+/** "in 2 days" / "in 5 hours" / "in 12 minutes". */
+function timeLeft(iso: string, now: number) {
+  const ms = Date.parse(iso) - now;
+  if (ms <= 0) return "now";
+  const h = ms / 3_600_000;
+  if (h >= 36) return `in ${Math.round(h / 24)} days`;
+  if (h >= 1) return `in ${Math.round(h)} ${Math.round(h) === 1 ? "hour" : "hours"}`;
+  return `in ${Math.max(1, Math.round(ms / 60_000))} minutes`;
 }
 
 function Row({ k, children }: { k: string; children: React.ReactNode }) {

@@ -67,15 +67,18 @@ export function BillingPage() {
       {title}
       {data?.pastDue && <PastDue data={data} />}
       <Summary data={data} />
-      {data && <Trials data={data} />}
       <Lines data={data} />
       <Invoices data={data} />
     </>
   );
 }
 
+/** What is charged on `date`: each instance's full period price (or its monthly price when the period is not known). */
+const dueOn = (lines: BillingDetails["lines"], date: string) => lines.filter((l) => l.renewsAt === date).reduce((sum, l) => sum + (l.periodPrice ?? l.price), 0);
+const every = (m?: number) => (!m || m === 1 ? "Monthly" : m === 12 ? "Yearly" : `Every ${m} months`);
+
 function Summary({ data }: { data: BillingDetails | null }) {
-  const paying = data?.lines.filter((l) => !l.trialEndsAt && !l.cancelAt) ?? [];
+  const paying = data?.lines.filter((l) => !l.cancelAt) ?? [];
   const total = paying.reduce((s, l) => s + l.price, 0);
   const next = paying.map((l) => l.renewsAt).sort()[0];
   const pm = data?.paymentMethod;
@@ -84,9 +87,9 @@ function Summary({ data }: { data: BillingDetails | null }) {
         {
           label: "Per month",
           value: money(total, data.currency),
-          note: `${paying.length} paid ${paying.length === 1 ? "instance" : "instances"}${data.lines.length > paying.length ? `, ${data.lines.length - paying.length} on trial` : ""}`,
+          note: `${paying.length} paid ${paying.length === 1 ? "instance" : "instances"}${data.lines.length > paying.length ? `, ${data.lines.length - paying.length} ending` : ""}`,
         },
-        { label: "Next invoice", value: next ? shortDate(next) : "None", note: next ? `${money(total, data.currency)} to ${pm ? `${pm.brand} ${pm.last4}` : "your card"}` : "No paid instances yet" },
+        { label: "Next charge", value: next ? shortDate(next) : "None", note: next ? `${money(dueOn(paying, next), data.currency)} to ${pm ? `${pm.brand} ${pm.last4}` : "your card"}` : "No paid instances yet" },
       ]
     : null;
 
@@ -132,23 +135,6 @@ function Summary({ data }: { data: BillingDetails | null }) {
   );
 }
 
-function Trials({ data }: { data: BillingDetails }) {
-  const trials = data.lines.filter((l) => l.trialEndsAt);
-  if (!trials.length) return null;
-  return (
-    <div className="mt-6 grid gap-2">
-      {trials.map((l) => (
-        <div key={l.instanceId} className="flex flex-wrap items-center gap-x-4 gap-y-2 border border-info/60 px-5 py-3.5 text-sm">
-          <span className="size-2 bg-info" aria-hidden />
-          <span>
-            <b className="font-semibold">{l.name}</b> is on a free trial until {longDate(l.trialEndsAt!)}. {l.cancelAt ? " It is cancelled, so it stops then and you are not charged." : ` First charge ${money(l.price, data.currency)} that day unless you cancel it.`}
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 function Lines({ data }: { data: BillingDetails | null }) {
   const total = data?.lines.filter((l) => !l.cancelAt).reduce((s, l) => s + l.price, 0) ?? 0;
   return (
@@ -161,7 +147,9 @@ function Lines({ data }: { data: BillingDetails | null }) {
               <th className={th}>Instance</th>
               <th className={th}>App</th>
               <th className={th}>Size</th>
+              <th className={th}>Billing</th>
               <th className={th}>Renews</th>
+              <th className={`${th} text-right`}>Each period</th>
               <th className={`${th} pr-0 text-right`}>Per month</th>
             </tr>
           </thead>
@@ -176,15 +164,15 @@ function Lines({ data }: { data: BillingDetails | null }) {
                     </td>
                     <td className={td}>{l.appName}</td>
                     <td className={td}>{SIZE[l.size]}</td>
-                    <td className={cn(td, l.cancelAt ? "text-warn" : "text-dim")}>
-                      {l.cancelAt ? `Ends ${shortDate(l.cancelAt)}` : l.trialEndsAt ? `Trial until ${shortDate(l.trialEndsAt)}` : shortDate(l.renewsAt)}
-                    </td>
+                    <td className={td}>{every(l.months)}</td>
+                    <td className={cn(td, l.cancelAt ? "text-warn" : "text-dim")}>{l.cancelAt ? `Ends ${shortDate(l.cancelAt)}` : shortDate(l.renewsAt)}</td>
+                    <td className={`${td} text-right font-mono tabular-nums`}>{money(l.periodPrice ?? l.price, data.currency)}</td>
                     <td className={`${td} pr-0 text-right font-mono tabular-nums`}>{money(l.price, data.currency)}</td>
                   </tr>
                 ))
               : [0, 1, 2].map((n) => (
                   <tr key={n} aria-hidden>
-                    <td colSpan={5} className={td}>
+                    <td colSpan={7} className={td}>
                       <Skeleton className="h-5 w-full" />
                     </td>
                   </tr>
@@ -193,8 +181,8 @@ function Lines({ data }: { data: BillingDetails | null }) {
           {data && (
             <tfoot>
               <tr>
-                <td colSpan={4} className={cn(td, "caps text-dim")}>
-                  Total after trials
+                <td colSpan={6} className={cn(td, "caps text-dim")}>
+                  Total per month
                 </td>
                 <td className={`${td} pr-0 text-right font-mono font-semibold tabular-nums`}>{money(total, data.currency)}</td>
               </tr>
@@ -219,7 +207,8 @@ function Invoices({ data }: { data: BillingDetails | null }) {
               <tr>
                 <th className={th}>Invoice</th>
                 <th className={th}>Date</th>
-                <th className={th}>Amount</th>
+                <th className={th}>For</th>
+                <th className={`${th} text-right`}>Amount</th>
                 <th className={th}>Status</th>
                 <th className={th}>
                   <span className="sr-only">Download</span>
@@ -234,7 +223,11 @@ function Invoices({ data }: { data: BillingDetails | null }) {
                       <tr key={inv.id} className="hover:bg-raised">
                         <td className={`${td} font-mono`}>{inv.number}</td>
                         <td className={td}>{longDate(inv.issuedAt)}</td>
-                        <td className={`${td} font-mono tabular-nums`}>{money(inv.amount, data.currency)}</td>
+                        <td className={cn(td, "text-dim")}>
+                          {inv.description ?? ""}
+                          {inv.discount ? ` (${money(inv.discount, data.currency)} off)` : ""}
+                        </td>
+                        <td className={`${td} text-right font-mono tabular-nums`}>{money(inv.amount, data.currency)}</td>
                         <td className={td}>
                           <StatusTag tone={tone} text={text} />
                         </td>
@@ -252,7 +245,7 @@ function Invoices({ data }: { data: BillingDetails | null }) {
                   })
                 : [0, 1, 2].map((n) => (
                     <tr key={n} aria-hidden>
-                      <td colSpan={5} className={td}>
+                      <td colSpan={6} className={td}>
                         <Skeleton className="h-5 w-full" />
                       </td>
                     </tr>

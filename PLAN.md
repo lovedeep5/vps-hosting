@@ -21,7 +21,7 @@ Rules:
 | Repo | https://github.com/lovedeep5/vps-hosting.git (monorepo: `web`, `api`, `worker`, `agent` + shared packages) |
 | Queue | BullMQ on Redis + Postgres outbox |
 | Backup storage | Cloudflare R2 (S3-compatible), encrypted with restic. Decided 2026-12-14 |
-| Welcome credit | No free trial. $5 off the first order, expiring 3 days after signup, once per person and card. Admin-controlled |
+| Welcome credit | No free trial. $5 off the first order, expiring 3 days after signup, once per person and card, not on the 1 GB plan (setting: smallest plan). Admin-controlled |
 | Coupons | Admin-made promo codes, ready before any advertising |
 | Cancellation | At end of billing period |
 | Refunds | None, except when we cannot deliver the server |
@@ -82,7 +82,7 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 
 **Phase 2: Ordering with fake payments** (spec: `docs/specs/phase-2-orders.md`)
 - [x] 2.1 Plans, locations, offers, prices and stock served by the API (`/order/options`, `/admin/pricing`); admin Plans and pricing and the order form (tier, plan, location, period, sold out) on real data (pulled from 7.5). Stock and costs are set by hand until the provider drivers; adding new offers or plans comes with those drivers
-- 2.2 Order and test checkout (fake payment driver) with welcome credit and coupons, instance record created
+- [x] 2.2 Order and test checkout (fake payment driver) with welcome credit and coupons; instance, subscription and invoice saved (`apps/api/src/orders.ts`, `payments.ts`, `sales.ts`; admin Coupons and Credit). Servers are not created: the worker only records the order, and instance tabs that need a server say so
 - 2.3 Simulated provisioning and order status (stands in until Phase 3)
 - 2.4 Billing lifecycle: renewal, failed payment, suspend, cancel
 

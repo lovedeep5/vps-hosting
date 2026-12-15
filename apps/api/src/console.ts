@@ -2,9 +2,11 @@
 // until provisioning (Phase 3-4) and Stripe (Phase 6) fill them; the shapes already match @vps/types.
 import type { FastifyInstance } from "fastify";
 import { eq, notificationPrefs, sqlTag, type Db } from "@vps/db";
-import type { ActivityEvent, AppNotification, BillingDetails, BillingSummary, Instance, NotificationKey, NotificationPrefs, UsagePoint, UsageSummary } from "@vps/types";
+import type { ActivityEvent, AppNotification, NotificationKey, NotificationPrefs, UsagePoint, UsageSummary } from "@vps/types";
 import { authenticate, requireTeamAdmin, type AuthOptions } from "./auth.ts";
 import { catalogRoutes } from "./catalog.ts";
+import { ordersRoutes } from "./orders.ts";
+import { salesRoutes } from "./sales.ts";
 
 const HOUR = 3_600_000;
 export const NOTIFICATION_DEFAULTS: NotificationPrefs = { instanceDown: true, updateAvailable: true, backupFailed: true, billing: true, product: false };
@@ -16,12 +18,6 @@ function flatDay(now: number, daysBack: number): UsagePoint[] {
   return Array.from({ length: 13 }, (_, i) => ({ at: new Date(start + i * 2 * HOUR).toISOString(), cpu: 0, memory: 0 }));
 }
 
-/** First day of next month, UTC, as an ISO date. */
-const nextFirst = (now: number) => {
-  const d = new Date(now);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
-};
-
 export function consoleRoutes(app: FastifyInstance, db: Db, auth: AuthOptions) {
   app.register(async (api) => {
     api.decorateRequest("caller");
@@ -29,7 +25,9 @@ export function consoleRoutes(app: FastifyInstance, db: Db, auth: AuthOptions) {
 
     catalogRoutes(api, db, process.env.BASE_DOMAIN ?? "yourbrand.com");
 
-    api.get("/instances", async (): Promise<Instance[]> => []);
+    const baseDomain = process.env.BASE_DOMAIN ?? "yourbrand.com";
+    salesRoutes(api, db);
+    ordersRoutes(api, db, baseDomain);
 
     api.get("/usage/summary", async (): Promise<UsageSummary> => {
       const now = Date.now();
@@ -44,16 +42,6 @@ export function consoleRoutes(app: FastifyInstance, db: Db, auth: AuthOptions) {
         backupRetentionDays: 21,
       };
     });
-
-    // The total is shown on everyone's dashboard; the full billing page is for team admins.
-    api.get("/billing/summary", async (): Promise<BillingSummary> => ({ currency: "USD", monthlyTotal: 0, nextInvoiceAt: nextFirst(Date.now()) }));
-    api.get("/billing", { preHandler: requireTeamAdmin }, async (): Promise<BillingDetails> => ({
-      state: "ok",
-      currency: "USD",
-      paymentMethod: null,
-      lines: [],
-      invoices: [],
-    }));
 
     api.get("/activity", async (): Promise<ActivityEvent[]> => []);
     api.get("/notifications", async (): Promise<AppNotification[]> => []);
