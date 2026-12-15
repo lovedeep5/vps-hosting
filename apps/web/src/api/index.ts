@@ -212,7 +212,7 @@ export const domainsApi = {
 };
 
 export const jobsApi = {
-  get: (jobId: string): Promise<Job> => (USE_MOCKS ? mock(({ now }) => db.getJob(db.getDb(now), jobId)) : http(`/jobs/${enc(jobId)}`)),
+  get: (jobId: string): Promise<Job> => (MOCK_LIVE ? mock(({ now }) => db.getJob(db.getDb(now), jobId)) : http(`/jobs/${enc(jobId)}`)),
 };
 
 export const appsApi = {

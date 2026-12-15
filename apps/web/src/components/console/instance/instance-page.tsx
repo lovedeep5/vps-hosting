@@ -106,7 +106,7 @@ function Ready({ i }: { i: Instance }) {
     history.replaceState(null, "", t === "overview" ? window.location.pathname : `#${t}`);
   };
   const settingUp = i.status === "ordered" || i.status === "provisioning" || i.status === "deploying";
-  const offline = settingUp || i.status === "stopped" || i.status === "suspended";
+  const offline = settingUp || i.status === "stopped" || i.status === "suspended" || ORDERS_ONLY; // no real server yet
 
   return (
     <>

@@ -18,7 +18,7 @@ const TITLE: Record<JobKind, (i: Instance) => string> = {
   start: (i) => `Starting ${i.name}`,
 };
 const NOTE: Record<JobKind, string> = {
-  provision: "About five minutes. You can leave this page; we email you when it is ready.",
+  provision: "A few minutes. You can leave this page and come back.",
   update: "A backup is taken first. If the health check fails, the old version comes back automatically.",
   restore: "A backup of the current state is taken first, so you can undo this.",
   backup: "Your app keeps running while the backup is taken.",

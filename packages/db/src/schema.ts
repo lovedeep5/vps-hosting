@@ -191,6 +191,9 @@ export const instances = pgTable(
     region: text("region").notNull(),
     months: integer("months").notNull(),
     status: text("status").notNull().default("ordered"),
+    health: text("health").notNull().default("unknown"),
+    /** empty until a server exists */
+    ipv4: text("ipv4").notNull().default(""),
     /** the server option we picked and what it costs us per month (never shown to customers) */
     offerId: text("offer_id").notNull(),
     offerCost: integer("offer_cost").notNull(),
@@ -326,4 +329,19 @@ export const couponRedemptions = pgTable(
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("coupon_redemptions_coupon_idx").on(t.couponId), uniqueIndex("coupon_redemptions_invoice_idx").on(t.invoiceId)],
+);
+
+/** Long-running work on an instance (setup now; update, backup, resize... later), with live steps for the console. */
+export const instanceJobs = pgTable(
+  "instance_jobs",
+  {
+    id: text("id").primaryKey(),
+    instanceId: text("instance_id").notNull(),
+    kind: text("kind").notNull(),
+    status: text("status", { enum: ["running", "done", "failed"] }).notNull().default("running"),
+    steps: jsonb("steps").$type<{ label: string; state: "pending" | "running" | "done" | "failed" }[]>().notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [index("instance_jobs_instance_idx").on(t.instanceId)],
 );

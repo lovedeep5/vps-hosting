@@ -39,7 +39,7 @@ export async function startWorker(opts: WorkerOptions = {}) {
     async (job) => {
       const handler = handlers[job.name];
       if (!handler) throw new Error(`No handler for ${job.name}`);
-      return handler(job);
+      return handler(job, { db });
     },
     { connection: workerConn, prefix, concurrency: 5 },
   );

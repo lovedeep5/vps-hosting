@@ -86,6 +86,7 @@ after(async () => {
   await sql`delete from coupon_redemptions where org_id like ${`org_%_${run}%`}`;
   await sql`delete from invoices where org_id like ${`org_%_${run}%`}`;
   await sql`delete from subscriptions where org_id like ${`org_%_${run}%`}`;
+  await sql`delete from instance_jobs where instance_id in (select id from instances where org_id like ${`org_%_${run}%`})`;
   await sql`delete from instances where org_id like ${`org_%_${run}%`}`;
   await sql`delete from checkout_sessions where org_id like ${`org_%_${run}%`}`;
   await sql`delete from payment_events where org_id like ${`org_%_${run}%`}`;
@@ -186,6 +187,20 @@ test("the same payment event twice makes one instance, one invoice", async () =>
   // a different event for a checkout that is already paid does not order again either
   assert.equal((await pay(w, s)).body.instanceId, first.body.instanceId);
   assert.equal((await call<Instance[]>(w, "GET", "/instances")).body.length, 1);
+});
+
+test("a paid order shows its setup steps at once, only to its own team", async () => {
+  const w = fresh("job");
+  await pay(w, await checkout(w, order({ appId: "uptime-kuma" })));
+  const i = (await call<Instance[]>(w, "GET", "/instances")).body[0];
+  assert.equal(i.status, "ordered");
+  assert.equal(i.activeJob?.kind, "provision");
+  const job = await call<{ status: string; instanceId: string; steps: { label: string; state: string }[] }>(w, "GET", `/jobs/${i.activeJob!.id}`);
+  assert.equal(job.body.status, "running");
+  assert.equal(job.body.instanceId, i.id);
+  assert.equal(job.body.steps[0].state, "done");
+  assert.equal(job.body.steps[3].label, "Deploying Uptime Kuma");
+  assert.equal((await call(fresh("jobother"), "GET", `/jobs/${i.activeJob!.id}`)).status, 404);
 });
 
 test("with a card on file the next order is placed without a checkout, at full price", async () => {

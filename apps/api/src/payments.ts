@@ -3,7 +3,7 @@
 //
 // Every event has an id and is handled once: the same event arriving twice changes nothing the second time.
 import { randomUUID } from "node:crypto";
-import { and, couponRedemptions, coupons, checkoutSessions, credits, customers, enqueue, eq, instances, invoices, paymentEvents, sqlTag, subscriptions, type Db } from "@vps/db";
+import { and, catalogApps, couponRedemptions, coupons, checkoutSessions, credits, customers, enqueue, eq, instanceJobs, instances, invoices, paymentEvents, sqlTag, subscriptions, type Db } from "@vps/db";
 import { addMonths, couponProblem, pickOffer } from "@vps/types/pricing";
 import type { CreateInstanceInput, Quote } from "@vps/types";
 import { loadPricing } from "./catalog.ts";
@@ -105,6 +105,15 @@ export async function handlePaymentEvent(db: Db, event: PaymentEvent, now = Date
         offerId: offer.id,
         offerCost: offer.cost,
         createdAt: new Date(now),
+      });
+      // the setup job exists from the moment of payment, so the console can show it straight away
+      const [app] = await tx.select({ name: catalogApps.name }).from(catalogApps).where(eq(catalogApps.id, input.appId));
+      const steps = ["Payment confirmed", "Creating your server", "Installing Docker and the agent", `Deploying ${app?.name ?? "the app"}`, "Issuing SSL certificate", "Health check"];
+      await tx.insert(instanceJobs).values({
+        id: `job_${randomUUID().replace(/-/g, "").slice(0, 16)}`,
+        instanceId,
+        kind: "provision",
+        steps: steps.map((label, n) => ({ label, state: n === 0 ? ("done" as const) : ("pending" as const) })),
       });
       const [sub] = await tx
         .insert(subscriptions)

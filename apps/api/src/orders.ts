@@ -2,9 +2,9 @@
 // A team (Clerk org) is one customer; members see its instances, only admins order, cancel or open billing.
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { and, asc, catalogApps, checkoutSessions, couponRedemptions, coupons, customers, desc, eq, instances, invoices, isNull, locations, ne, sqlTag, subscriptions, type Db } from "@vps/db";
+import { and, asc, catalogApps, checkoutSessions, couponRedemptions, coupons, customers, desc, eq, instanceJobs, instances, invoices, isNull, locations, ne, sqlTag, subscriptions, type Db } from "@vps/db";
 import { computeQuote, couponProblem, pickOffer } from "@vps/types/pricing";
-import type { BillingDetails, BillingLine, BillingSummary, CheckoutSession, CreateInstanceInput, CreateInstanceResult, Instance, InstanceStatus, Quote, QuoteRequest, TestCardInput } from "@vps/types";
+import type { BillingDetails, BillingLine, BillingSummary, CheckoutSession, CreateInstanceInput, CreateInstanceResult, Instance, InstanceStatus, Job, JobKind, Quote, QuoteRequest, TestCardInput } from "@vps/types";
 import { requireTeamAdmin } from "./auth.ts";
 import { loadPricing } from "./catalog.ts";
 import { handlePaymentEvent, paymentDriver, type Card } from "./payments.ts";
@@ -184,7 +184,7 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
   const place = async () => new Map((await db.select().from(locations).orderBy(asc(locations.sort))).map((l) => [l.code, { code: l.code, name: l.name, city: l.city ?? undefined }]));
 
   async function views(orgId: string, id?: string): Promise<Instance[]> {
-    const [rows, where, apps] = await Promise.all([
+    const [rows, where, apps, running] = await Promise.all([
       db
         .select({ i: instances, s: subscriptions })
         .from(instances)
@@ -193,8 +193,10 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
         .orderBy(desc(instances.createdAt)),
       place(),
       db.select().from(catalogApps),
+      db.select().from(instanceJobs).where(eq(instanceJobs.status, "running")),
     ]);
     return rows.map(({ i, s }) => {
+      const job = running.find((j) => j.instanceId === i.id);
       const app = apps.find((a) => a.id === i.appId);
       return {
         id: i.id,
@@ -206,10 +208,11 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
         region: where.get(i.region) ?? { code: i.region, name: i.region },
         domain: `${i.name}.${baseDomain}`,
         status: i.status as InstanceStatus,
-        health: "unknown",
+        health: i.health as Instance["health"],
+        activeJob: job ? { id: job.id, kind: job.kind as JobKind } : undefined,
         monthlyPrice: Math.round(s.price / s.months),
         appVersion: app?.version ?? "",
-        ipv4: "",
+        ipv4: i.ipv4,
         createdAt: i.createdAt.toISOString(),
         cancelAt: i.cancelAt?.toISOString(),
       };
@@ -256,6 +259,25 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
       await tx.update(instances).set({ cancelAt: null }).where(eq(instances.id, i.id));
     });
     return (await viewOne(req.caller.orgId, req.params.id)) ?? reply.code(404).send(err("That instance does not exist."));
+  });
+
+  api.get<{ Params: { id: string } }>("/jobs/:id", async (req, reply): Promise<Job | unknown> => {
+    const [row] = await db
+      .select({ j: instanceJobs })
+      .from(instanceJobs)
+      .innerJoin(instances, eq(instances.id, instanceJobs.instanceId))
+      .where(and(eq(instanceJobs.id, req.params.id), eq(instances.orgId, req.caller.orgId)));
+    if (!row) return reply.code(404).send(err("That task does not exist."));
+    const j = row.j;
+    return {
+      id: j.id,
+      kind: j.kind as JobKind,
+      instanceId: j.instanceId,
+      status: j.status,
+      startedAt: j.startedAt.toISOString(),
+      finishedAt: j.finishedAt?.toISOString(),
+      steps: j.steps,
+    } satisfies Job;
   });
 
   // ---- billing --------------------------------------------------------------------------------------
