@@ -2,7 +2,7 @@
 process.env.FAKE_STEP_SCALE = "0.01";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { connect, customers, enqueue, eq, instanceJobs, instances, offers, plans, runMigrations, tierPlans } from "@vps/db";
+import { and, connect, customers, enqueue, eq, instanceJobs, instances, offers, plans, runMigrations, tierPlans } from "@vps/db";
 import { provisionFake } from "../src/provision.ts";
 import { startWorker } from "../src/worker.ts";
 
@@ -11,6 +11,8 @@ const REDIS_URL = process.env.REDIS_URL ?? "redis://localhost:56379";
 const { sql, db } = connect(DATABASE_URL, 2);
 let worker: Awaited<ReturnType<typeof startWorker>>;
 const run = `${process.pid}${Date.now()}`;
+/** Catalog rows this file had to add. Left behind, they would make the API think the catalog is already seeded. */
+const added = { plan: false, tierPlan: false };
 
 before(async () => {
   await runMigrations(DATABASE_URL);
@@ -22,6 +24,8 @@ after(async () => {
   await sql`delete from instances where id like ${`ins_prov_${run}%`}`;
   await sql`delete from customers where org_id = ${`org_prov_${run}`}`;
   await db.delete(offers).where(eq(offers.region, `zz${run}`));
+  if (added.tierPlan) await db.delete(tierPlans).where(and(eq(tierPlans.tier, "standard"), eq(tierPlans.size, "1gb")));
+  if (added.plan) await db.delete(plans).where(eq(plans.size, "1gb"));
   await sql.end();
 });
 
@@ -82,8 +86,8 @@ test("a deleted order is not set up", async () => {
 test("a server that cannot be created is bought from the next option, and the order fails when there is none", async () => {
   // its own region, so the real catalog is left alone; the plan rows come with the seeded catalog or are added here
   const region = `zz${run}`;
-  await db.insert(plans).values({ size: "1gb", name: "1 GB", cpu: 1, memoryGb: 1, diskGb: 25 }).onConflictDoNothing();
-  await db.insert(tierPlans).values({ tier: "standard", size: "1gb", minProfit: 50, price1: 900, price3: 2600, price6: 4900, price12: 9000 }).onConflictDoNothing();
+  added.plan = (await db.insert(plans).values({ size: "1gb", name: "1 GB", cpu: 1, memoryGb: 1, diskGb: 25 }).onConflictDoNothing().returning()).length > 0;
+  added.tierPlan = (await db.insert(tierPlans).values({ tier: "standard", size: "1gb", minProfit: 50, price1: 900, price3: 2600, price6: 4900, price12: 9000 }).onConflictDoNothing().returning()).length > 0;
   const offer = (id: string, cost: number) => ({ id: `${id}_${run}`, tier: "standard" as const, size: "1gb", region, provider: "digitalocean" as const, sku: id, cpu: 1, memoryGb: 1, diskGb: 25, cost });
   await db.insert(offers).values([offer("first", 200), offer("second", 300)]);
   const failNext = () => db.insert(customers).values({ orgId: `org_prov_${run}`, failNextServer: true }).onConflictDoUpdate({ target: customers.orgId, set: { failNextServer: true } });
