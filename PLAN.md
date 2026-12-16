@@ -86,8 +86,8 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [x] 2.3 Simulated provisioning and order status: the worker's fake provider (`apps/worker/src/provision.ts`) walks a paid order through ordered > provisioning > deploying > running in about a minute, writing `instance_jobs` steps the console polls (`GET /jobs/:id`). Resumable and safe to run twice
 - [x] 2.4 Billing lifecycle: renewal at the ordered price, failed payment (retries on days 1, 3, 5; paused after 7), cancel to the end of the paid period with data kept 30 days, and "server could not be created" (another offer, then another location or a refund). Rules in `packages/db/src/billing.ts`, run by the worker every minute
 
-**Phase 2.5: Template system** (design in section 6; spec before building)
-- 2.5.1 Template format and validation
+**Phase 2.5: Template system** (design in section 6; spec: `docs/specs/phase-2-5-templates.md`)
+- [x] 2.5.1 Template format and validation: `packages/templates` reads a Compose file with `x-app`, allows only listed keys, and turns a `docker run` command into a draft
 - 2.5.2 Admin editor: paste Compose file or Docker Hub command, review, versions (draft, tested, published, retired)
 - 2.5.3 First two apps: Uptime Kuma and n8n on Postgres (n8n hidden until licence approval)
 

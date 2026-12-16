@@ -8,3 +8,4 @@ export type * from "./orders.ts";
 export type * from "./account.ts";
 export type * from "./admin.ts";
 export type * from "./health.ts";
+export type * from "./templates.ts";
