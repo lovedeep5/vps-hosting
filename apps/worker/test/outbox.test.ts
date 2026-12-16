@@ -27,7 +27,7 @@ const run = (outboxId: number, status?: string) =>
 
 before(async () => {
   await runMigrations(DATABASE_URL);
-  worker = await startWorker({ databaseUrl: DATABASE_URL, redisUrl: REDIS_URL, prefix: `test-${process.pid}-${Date.now()}`, relayEveryMs: 100, log: () => {} });
+  worker = await startWorker({ databaseUrl: DATABASE_URL, redisUrl: REDIS_URL, prefix: `test-${process.pid}-${Date.now()}`, relayEveryMs: 100, billingEveryMs: 0, log: () => {} });
 });
 after(async () => {
   await worker.stop();

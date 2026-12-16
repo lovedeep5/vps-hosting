@@ -1,6 +1,6 @@
 # Phase 2: catalog, ordering and fake payments
 
-Status: catalog, prices and offers agreed 2026-12-15. **Steps 2.1, 2.2 and 2.3 are built**; 2.4 is not.
+Status: catalog, prices and offers agreed 2026-12-15. **Steps 2.1 to 2.4 are built.** Unpaid, paused instances are kept until someone decides how long to keep them.
 
 ## Goal
 On the deployed site you can pick an app, a tier, a plan and a location, use welcome credit or a coupon, pay on a

@@ -11,15 +11,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { longDate, money, shortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { errText, toast, useBillingDetails } from "@/stores";
-import type { BillingDetails, Invoice } from "@vps/types";
+import type { BillingDetails, Invoice, TestControl } from "@vps/types";
 import { BASE } from "./nav";
 import { PageTitle, SIZE } from "./parts";
 
-const STATUS: Record<Invoice["status"], [Tone, string]> = { paid: ["ok", "Paid"], open: ["warn", "Due"], failed: ["bad", "Failed"] };
+const STATUS: Record<Invoice["status"], [Tone, string]> = { paid: ["ok", "Paid"], open: ["warn", "Due"], failed: ["bad", "Failed"], refunded: ["info", "Refunded"] };
 const th = "caps pb-3 pr-4 text-left font-normal whitespace-nowrap text-dim";
 const td = "border-t border-line py-3.5 pr-4 whitespace-nowrap";
 
 const portal = () => toast("This opens the payment provider's portal once billing is live.", "info");
+const CARD_PAGE = `${BASE}/checkout/card`;
 
 /** Billing: totals, payment method, per-instance lines, invoices. States: loading, error, empty, ready. */
 export function BillingPage() {
@@ -32,11 +33,13 @@ export function BillingPage() {
   const title = (
     <PageTitle
       title="Billing"
-      sub="Each instance is billed monthly. Cancel any time before it renews; no refunds for part months."
+      sub="Each instance renews at the end of its period, at the price you ordered it. Cancel any time before then; no refunds."
       actions={
-        <Button variant="ghost" size="sm" onClick={portal}>
-          Payment portal <ArrowUpRight strokeWidth={1.6} />
-        </Button>
+        data && !data.testPayments ? (
+          <Button variant="ghost" size="sm" onClick={portal}>
+            Payment portal <ArrowUpRight strokeWidth={1.6} />
+          </Button>
+        ) : undefined
       }
     />
   );
@@ -54,7 +57,7 @@ export function BillingPage() {
         {title}
         <div className="border border-line p-10">
           <h2>Nothing to bill yet</h2>
-          <p className="mt-2 max-w-[520px] text-dim">Start an instance and its first {7} days are free. Invoices appear here after that.</p>
+          <p className="mt-2 max-w-[520px] text-dim">Order an app and its invoice appears here.</p>
           <Link href={`${BASE}/apps`} className={cn(buttonVariants({ variant: "primary", size: "sm" }), "mt-6")}>
             Browse apps
           </Link>
@@ -69,6 +72,7 @@ export function BillingPage() {
       <Summary data={data} />
       <Lines data={data} />
       <Invoices data={data} />
+      {data?.testPayments && <TestControls />}
     </>
   );
 }
@@ -127,9 +131,11 @@ function Summary({ data }: { data: BillingDetails | null }) {
         ) : (
           <p className="mt-4 text-dim">No card yet. You add one with your first order.</p>
         )}
-        <Button variant="ghost" size="sm" className="mt-4 self-start" onClick={portal} disabled={!data}>
-          {pm ? "Change card" : "Add card"}
-        </Button>
+        {data && (
+          <Link href={CARD_PAGE} className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "mt-4 self-start")}>
+            {pm ? "Change card" : "Add card"}
+          </Link>
+        )}
       </CellReveal>
     </div>
   );
@@ -258,10 +264,8 @@ function Invoices({ data }: { data: BillingDetails | null }) {
   );
 }
 
-/** Failed charge: what happened, what pauses when, and the two ways out (retry, change card). */
+/** Failed charge: what happened, what pauses when, and the way out (pay with a card that works). */
 function PastDue({ data }: { data: BillingDetails }) {
-  const retry = useBillingDetails((s) => s.retryPayment);
-  const [busy, setBusy] = useState(false);
   const p = data.pastDue!;
   const suspended = data.state === "suspended";
   return (
@@ -278,24 +282,47 @@ function PastDue({ data }: { data: BillingDetails }) {
             : `We retry automatically. If it is still unpaid on ${longDate(p.suspendAt)}, your instances pause until it is paid.`}
         </p>
       </div>
-      <div className="flex flex-wrap gap-2.5">
-        <Button variant="ghost" size="sm" onClick={portal}>
-          Change card
-        </Button>
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={busy}
-          onClick={() => {
-            setBusy(true);
-            retry()
-              .then(() => toast(suspended ? "Paid. Your instances are starting." : "Paid. Thank you."), (e) => toast(errText(e), "bad"))
-              .finally(() => setBusy(false));
-          }}
-        >
-          {busy ? "Charging" : `Pay ${money(p.amount, data.currency)} now`}
-        </Button>
-      </div>
+      <Link href={CARD_PAGE} className={buttonVariants({ variant: "primary", size: "sm" })}>
+        Pay {money(p.amount, data.currency)} now
+      </Link>
     </div>
+  );
+}
+
+const CONTROLS: { action: TestControl; label: string; done: string }[] = [
+  { action: "renew", label: "Renew now", done: "Every active instance was renewed, or its charge failed." },
+  { action: "fail_charge", label: "Fail next charge", done: "The card on file will be declined from the next charge." },
+  { action: "skip_week", label: "Skip a week", done: "Seven days passed for your subscriptions." },
+  { action: "expire_credit", label: "Expire credit", done: "Your unused credit has expired." },
+  { action: "fail_server", label: "Fail next server", done: "The next server we try to create will fail once." },
+];
+
+/** Only with test payments: make time pass and things fail, to see what a customer would see. */
+function TestControls() {
+  const run = useBillingDetails((s) => s.testControl);
+  const [busy, setBusy] = useState<TestControl | null>(null);
+  return (
+    <section className="mt-6 border border-warn/60 p-6 max-[640px]:p-4">
+      <h2 className="text-[17px]">Test controls</h2>
+      <p className="mt-1 max-w-[640px] text-sm text-dim">Test payments only. These change your own team and take no money.</p>
+      <div className="mt-4 flex flex-wrap gap-2.5">
+        {CONTROLS.map((c) => (
+          <Button
+            key={c.action}
+            variant="ghost"
+            size="sm"
+            disabled={!!busy}
+            onClick={() => {
+              setBusy(c.action);
+              run(c.action)
+                .then(() => toast(c.done, "info"), (e) => toast(errText(e), "bad"))
+                .finally(() => setBusy(null));
+            }}
+          >
+            {c.label}
+          </Button>
+        ))}
+      </div>
+    </section>
   );
 }

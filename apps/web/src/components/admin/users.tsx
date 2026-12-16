@@ -17,7 +17,6 @@ import { EmptyRow, FilterTabs, SearchBox, SkeletonRows, TableCard, td, th } from
 type F = "all" | AdminUser["status"];
 const STATUS: Record<AdminUser["status"], [Tone, string]> = {
   active: ["ok", "Active"],
-  trial: ["info", "Trial"],
   past_due: ["warn", "Past due"],
   suspended: ["bad", "Suspended"],
 };
@@ -58,7 +57,7 @@ export function AdminUsers() {
               id="admin-users"
               value={f}
               onChange={setF}
-              tabs={(["all", "active", "trial", "past_due", "suspended"] as F[]).map((s) => ({
+              tabs={(["all", "active", "past_due", "suspended"] as F[]).map((s) => ({
                 id: s,
                 label: s === "all" ? "All" : STATUS[s as AdminUser["status"]][1],
                 count: count(s),

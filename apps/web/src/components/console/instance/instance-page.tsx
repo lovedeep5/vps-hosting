@@ -3,6 +3,7 @@
 import { ArrowLeft, ArrowUpRight, ArrowUp, Play, Power, RotateCw } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { describe, StatusTag } from "@/components/dashboard/status";
 import { Reveal } from "@/components/motion";
@@ -13,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { shortDate } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
-import { errText, ORDERS_ONLY, IDLE, instanceActions, toast, useInstance, useInstances } from "@/stores";
+import { errText, ORDERS_ONLY, IDLE, instanceActions, toast, useInstance, useInstances, useOrderOptions } from "@/stores";
 import type { Instance } from "@vps/types";
 import { BASE } from "../nav";
 import { SIZE } from "../parts";
@@ -106,7 +107,10 @@ function Ready({ i }: { i: Instance }) {
     history.replaceState(null, "", t === "overview" ? window.location.pathname : `#${t}`);
   };
   const settingUp = i.status === "ordered" || i.status === "provisioning" || i.status === "deploying";
-  const offline = settingUp || i.status === "stopped" || i.status === "suspended" || ORDERS_ONLY; // no real server yet
+  const failed = i.status === "failed";
+  // a cancelled instance whose paid period is over
+  const ended = i.status === "stopped" && !!i.cancelAt && !!now && Date.parse(i.cancelAt) <= now;
+  const offline = settingUp || failed || i.status === "stopped" || i.status === "suspended" || ORDERS_ONLY; // no real server yet
 
   return (
     <>
@@ -121,9 +125,9 @@ function Ready({ i }: { i: Instance }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5">
-          {i.status === "running" && <RestartButton i={i} />}
-          {i.status === "running" && <StopButton i={i} />}
-          {i.status === "stopped" && <StartButton i={i} />}
+          {!ORDERS_ONLY && i.status === "running" && <RestartButton i={i} />}
+          {!ORDERS_ONLY && i.status === "running" && <StopButton i={i} />}
+          {!ORDERS_ONLY && i.status === "stopped" && !ended && <StartButton i={i} />}
           <a
             href={offline ? undefined : `https://${i.domain}`}
             target="_blank"
@@ -138,50 +142,56 @@ function Ready({ i }: { i: Instance }) {
 
       <JobProgress instance={i} />
       {i.status === "suspended" && <SuspendedNotice i={i} />}
-      {!i.activeJob && i.status === "stopped" && (
+      {failed && <FailedNotice i={i} />}
+      {ended && <EndedNotice i={i} />}
+      {!i.activeJob && i.status === "stopped" && !ended && (
         <Notice tone="info" title={`${i.name} is stopped.`}>
           The server and its data are kept, and it is still billed. Backups pause while it is off. Start it to bring the app back.
         </Notice>
       )}
-      {i.cancelAt && <CancelNotice i={i} />}
+      {i.cancelAt && !ended && <CancelNotice i={i} />}
       {!i.activeJob && i.health === "down" && i.status === "running" && <DownNotice i={i} />}
       {!i.activeJob && i.updateAvailable && <UpdateNotice i={i} />}
 
-      <div role="tablist" aria-label="Instance" className="mb-6 flex overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]">
-        {TABS.map((t) => {
-          const on = t.id === tab;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={on}
-              onClick={() => setTab(t.id)}
-              className={cn("relative h-11 shrink-0 px-4 text-sm whitespace-nowrap transition-colors", on ? "text-paper" : "text-dim hover:text-paper")}
-            >
-              {t.label}
-              {on && (
-                <motion.span layoutId="inst-tab" className="absolute inset-x-0 -bottom-px h-0.5 bg-yellow" transition={{ type: "spring", stiffness: 420, damping: 34 }} />
-              )}
-            </button>
-          );
-        })}
-      </div>
+      {!failed && (
+        <>
+        <div role="tablist" aria-label="Instance" className="mb-6 flex overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]">
+          {TABS.map((t) => {
+            const on = t.id === tab;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => setTab(t.id)}
+                className={cn("relative h-11 shrink-0 px-4 text-sm whitespace-nowrap transition-colors", on ? "text-paper" : "text-dim hover:text-paper")}
+              >
+                {t.label}
+                {on && (
+                  <motion.span layoutId="inst-tab" className="absolute inset-x-0 -bottom-px h-0.5 bg-yellow" transition={{ type: "spring", stiffness: 420, damping: 34 }} />
+                )}
+              </button>
+            );
+          })}
+        </div>
 
-      <div role="tabpanel">
-        {ORDERS_ONLY && tab !== "settings" ? (
-          <NoServer i={i} what={tab === "overview" ? undefined : TABS.find((t) => t.id === tab)?.label} />
-        ) : (
-          <>
-            {tab === "overview" && <OverviewTab i={i} now={now} />}
-            {tab === "backups" && <BackupsTab i={i} now={now} />}
-            {tab === "env" && <EnvTab i={i} />}
-            {tab === "domains" && <DomainsTab i={i} />}
-            {tab === "logs" && <LogsTab i={i} />}
-            {tab === "settings" && <SettingsTab i={i} />}
-          </>
-        )}
-      </div>
+        <div role="tabpanel">
+          {ORDERS_ONLY && tab !== "settings" ? (
+            <NoServer i={i} what={tab === "overview" ? undefined : TABS.find((t) => t.id === tab)?.label} />
+          ) : (
+            <>
+              {tab === "overview" && <OverviewTab i={i} now={now} />}
+              {tab === "backups" && <BackupsTab i={i} now={now} />}
+              {tab === "env" && <EnvTab i={i} />}
+              {tab === "domains" && <DomainsTab i={i} />}
+              {tab === "logs" && <LogsTab i={i} />}
+              {tab === "settings" && <SettingsTab i={i} />}
+            </>
+          )}
+        </div>
+        </>
+      )}
     </>
   );
 }
@@ -359,6 +369,88 @@ function SuspendedNotice({ i }: { i: Instance }) {
       }
     >
       Your data and backups are safe. Pay the open invoice and it starts again within a minute.
+    </Notice>
+  );
+}
+
+/** We took the money but could not create the server: the customer picks another location or gets it back. */
+function FailedNotice({ i }: { i: Instance }) {
+  const router = useRouter();
+  const options = useOrderOptions((s) => s.data);
+  const load = useOrderOptions((s) => s.load);
+  useEffect(() => void load(), [load]);
+  const [region, setRegion] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const plan = options?.plans.find((p) => p.tier === i.tier && p.size === i.size);
+  const others = options?.regions.filter((r) => r.code !== i.region.code && plan?.available[1].includes(r.code)) ?? [];
+  const to = others.find((r) => r.code === region) ?? others[0];
+  return (
+    <div className="border border-bad/60 bg-bad/[.07] px-6 py-5">
+      <p className="label text-bad">Setup failed</p>
+      <p className="mt-1.5 text-[20px] font-bold tracking-[-.02em]">We could not create a server in {i.region.name}.</p>
+      <p className="mt-1 max-w-[640px] text-sm text-dim">
+        {others.length ? "Try another location at the same price, or take your money back." : "No other location has your plan right now. Take your money back, or check again later."} You are not charged
+        again for this order until it runs.
+      </p>
+      {others.length > 0 && (
+        <div role="radiogroup" aria-label="Location" className="mt-4 flex flex-wrap gap-2">
+          {others.map((r) => (
+            <button
+              key={r.code}
+              type="button"
+              role="radio"
+              aria-checked={to?.code === r.code}
+              onClick={() => setRegion(r.code)}
+              className={cn("h-9 border border-line px-3.5 text-sm transition-colors duration-300", to?.code === r.code ? "bg-paper text-ink" : "hover:bg-raised")}
+            >
+              {r.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="mt-4 flex flex-wrap gap-2.5">
+        {to && (
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              instanceActions
+                .retry(i.id, to.code)
+                .then(() => toast(`Setting up ${i.name} in ${to.name}.`, "info"), (e) => toast(errText(e), "bad"))
+                .finally(() => setBusy(false));
+            }}
+          >
+            {busy ? "Ordering" : `Try ${to.name}`}
+          </Button>
+        )}
+        <Button variant="ghost" size="sm" disabled={busy} onClick={() => setOpen(true)}>
+          Refund order
+        </Button>
+      </div>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={`Refund ${i.name}?`}
+        confirmText="Refund order"
+        onConfirm={async () => {
+          await instanceActions.refund(i.id);
+          toast("Refunded.");
+          router.push(`${BASE}/instances`);
+        }}
+      >
+        <p>You get the payment back, and any credit or promo code used can be used again. The order is removed.</p>
+      </ConfirmDialog>
+    </div>
+  );
+}
+
+function EndedNotice({ i }: { i: Instance }) {
+  return (
+    <Notice tone="info" title={`${i.name} stopped on ${shortDate(i.cancelAt!)}.`}>
+      The paid period is over and nothing more is charged. Data and backups are kept until {shortDate(new Date(Date.parse(i.cancelAt!) + 30 * 86_400_000).toISOString())}, then deleted.
     </Notice>
   );
 }

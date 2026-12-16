@@ -116,7 +116,7 @@ function seed(now: number): AdminDb {
     const last = pick(LAST);
     // squared roll skews signups toward recent weeks (a growing product)
     const created = now - Math.floor(r() ** 2 * 300 + 1) * day;
-    const status: AdminUser["status"] = n % 17 === 5 ? "suspended" : n % 13 === 3 ? "past_due" : created > now - 7 * day ? "trial" : "active";
+    const status: AdminUser["status"] = n % 17 === 5 ? "suspended" : n % 13 === 3 ? "past_due" : "active";
     const id = `usr_${1000 + n}`;
     const email =
       `${first}.${last}`
@@ -133,7 +133,7 @@ function seed(now: number): AdminDb {
       const healthRoll = r();
       const iStatus: AdminInstance["status"] =
         status === "suspended" ? "suspended" : healthRoll < 0.04 ? "failed" : healthRoll < 0.07 ? "provisioning" : "running";
-      mrr += status === "trial" ? 0 : price;
+      mrr += price;
       instances.push({
         id: `ins_a${n}_${k}`,
         name: k === 0 ? app.id : `${app.id}-${k + 1}`,

@@ -45,6 +45,8 @@ interface Sales {
   teamUses: Record<string, number>;
   card: { brand: string; last4: string; fingerprint: string } | null;
   paidBefore: boolean;
+  cardFails: boolean;
+  failServer: boolean;
   sessions: Record<string, MockSession>;
   seq: number;
 }
@@ -67,6 +69,8 @@ function sales(now: number): Sales {
     teamUses: {},
     card: null,
     paidBefore: false,
+    cardFails: false,
+    failServer: false,
     sessions: {},
     seq: 1,
   };
@@ -151,7 +155,14 @@ function complete(now: number, s: Sales, sess: MockSession, card: Sales["card"],
     cp.discountGiven += sess.quote.couponDiscount;
     s.teamUses[cp.id] = (s.teamUses[cp.id] ?? 0) + 1;
   }
-  if (card) s.card = card;
+  if (card) {
+    s.card = card;
+    s.cardFails = card.last4 === "0341";
+  }
+  if (s.failServer) {
+    s.failServer = false;
+    db.failProvision(db.getDb(now), instance.id);
+  }
   s.paidBefore = true;
   sess.status = "paid";
   sess.instanceId = instance.id;
@@ -206,6 +217,21 @@ export function pay(now: number, id: string, input: TestCardInput, options: Orde
 export function cancelCheckout(now: number, id: string) {
   const sess = find(now, id);
   if (sess.status === "open") sess.status = "cancelled";
+}
+
+// ---- card and test controls ----------------------------------------------------------------
+
+export function saveCard(now: number, input: TestCardInput) {
+  if (input.card === "declined") throw new Error("Your card was declined.");
+  const s = sales(now);
+  s.card = { brand: "Visa", last4: input.card === "works" ? "4242" : "0341", fingerprint: input.cardId?.trim() ? `fp_${input.cardId.trim()}` : `fp_${s.seq++}_${now}` };
+  s.cardFails = input.card === "fails_at_renewal";
+}
+export const failNextCharge = (now: number) => void (sales(now).cardFails = true);
+export const chargeFails = (now: number) => sales(now).cardFails;
+export const failNextServer = (now: number) => void (sales(now).failServer = true);
+export function expireCredit(now: number) {
+  for (const c of sales(now).credits) if (!c.used) c.expiresAt = now;
 }
 
 // ---- staff: coupons and credit -------------------------------------------------------------

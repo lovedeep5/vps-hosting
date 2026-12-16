@@ -22,7 +22,6 @@ import { td, th } from "./ui";
 
 const USER: Record<AdminUser["status"], [Tone, string]> = {
   active: ["ok", "Active"],
-  trial: ["info", "Trial"],
   past_due: ["warn", "Past due"],
   suspended: ["bad", "Suspended"],
 };

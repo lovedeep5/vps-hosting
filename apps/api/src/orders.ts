@@ -2,16 +2,17 @@
 // A team (Clerk org) is one customer; members see its instances, only admins order, cancel or open billing.
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { and, asc, catalogApps, checkoutSessions, couponRedemptions, coupons, customers, desc, eq, instanceJobs, instances, invoices, isNull, locations, ne, sqlTag, subscriptions, type Db } from "@vps/db";
-import { computeQuote, couponProblem, pickOffer } from "@vps/types/pricing";
-import type { BillingDetails, BillingLine, BillingSummary, CheckoutSession, CreateInstanceInput, CreateInstanceResult, Instance, InstanceStatus, Job, JobKind, Quote, QuoteRequest, TestCardInput } from "@vps/types";
+import { and, asc, catalogApps, checkoutSessions, couponRedemptions, coupons, credits, customers, desc, endSubscription, enqueue, eq, inArray, instanceJobs, KEEP_DAYS, payOutstanding, runBilling, SUSPEND_AFTER_DAYS, instances, invoices, isNull, locations, ne, sqlTag, subscriptions, type Db } from "@vps/db";
+import { addMonths, computeQuote, couponProblem, pickOffer } from "@vps/types/pricing";
+import type { BillingDetails, BillingLine, BillingSummary, CheckoutSession, CreateInstanceInput, CreateInstanceResult, Instance, InstanceStatus, Job, JobKind, Quote, QuoteRequest, TestCardInput, TestControl } from "@vps/types";
 import { requireTeamAdmin } from "./auth.ts";
 import { loadPricing } from "./catalog.ts";
-import { handlePaymentEvent, paymentDriver, type Card } from "./payments.ts";
+import { handlePaymentEvent, paymentDriver, provisionJob, type Card } from "./payments.ts";
 import { toCoupon, usableCredit } from "./sales.ts";
 
 const NAME = /^[a-z][a-z0-9-]{1,30}[a-z0-9]$/;
 const err = (message: string) => ({ error: message });
+const invoiceNumber = (n: number) => `INV-${String(n).padStart(4, "0")}`;
 
 /** A rule the customer broke, answered as 400 (or the given code) with a plain sentence. */
 class Refused extends Error {
@@ -44,8 +45,8 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
       const [row] = await db.select().from(coupons).where(eq(coupons.code, code));
       if (!row) couponError = "That code does not exist.";
       else {
-        const [{ n }] = await db.select({ n: sqlTag<number>`count(*)::int` }).from(couponRedemptions).where(eq(couponRedemptions.couponId, row.id));
-        const [{ mine }] = await db.select({ mine: sqlTag<number>`count(*)::int` }).from(couponRedemptions).where(and(eq(couponRedemptions.couponId, row.id), eq(couponRedemptions.orgId, caller.orgId)));
+        const [{ n }] = await db.select({ n: sqlTag<number>`count(*)::int` }).from(couponRedemptions).where(and(eq(couponRedemptions.couponId, row.id), eq(couponRedemptions.renewal, false)));
+        const [{ mine }] = await db.select({ mine: sqlTag<number>`count(*)::int` }).from(couponRedemptions).where(and(eq(couponRedemptions.couponId, row.id), eq(couponRedemptions.orgId, caller.orgId), eq(couponRedemptions.renewal, false)));
         const [paid] = await db.select({ id: invoices.id }).from(invoices).where(and(eq(invoices.orgId, caller.orgId), eq(invoices.status, "paid"))).limit(1);
         const c = toCoupon(row, n);
         couponError = couponProblem(c, { now, tier: plan.tier, size: plan.size, months: body.months, usedByTeam: mine, hasPaidBefore: !!paid }) ?? undefined;
@@ -179,6 +180,112 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
     return done.length ? { ok: true } : reply.code(409).send(err("This checkout is already closed."));
   });
 
+  // ---- test card and test controls (the fake payment driver only) ---------------------------------
+
+  const failsOnRenewal = (orgId: string, fails: boolean) => db.update(customers).set({ cardFailsAtRenewal: fails }).where(eq(customers.orgId, orgId));
+
+  /** Add or change the card; anything unpaid is charged to it at once. */
+  api.post<{ Body: TestCardInput }>("/test-pay/card", { preHandler: requireTeamAdmin }, async (req, reply) => {
+    const { card, cardId } = req.body ?? ({} as TestCardInput);
+    if (!["works", "declined", "fails_at_renewal"].includes(card)) return reply.code(400).send(err("Pick a test card."));
+    if (card === "declined") return reply.code(402).send(err("Your card was declined."));
+    const fingerprint = typeof cardId === "string" && cardId.trim() ? `fp_${cardId.trim().slice(0, 40)}` : `fp_${randomUUID()}`;
+    const set = { cardBrand: "Visa", cardLast4: card === "works" ? "4242" : "0341", cardFingerprint: fingerprint, cardFailsAtRenewal: false };
+    await db.insert(customers).values({ orgId: req.caller.orgId, ...set }).onConflictDoUpdate({ target: customers.orgId, set });
+    await payOutstanding(db, req.caller.orgId);
+    if (card === "fails_at_renewal") await failsOnRenewal(req.caller.orgId, true);
+    return { ok: true };
+  });
+
+  api.post<{ Body: { action: TestControl } }>("/test-pay/controls", { preHandler: requireTeamAdmin }, async (req, reply) => {
+    const orgId = req.caller.orgId;
+    const action = req.body?.action;
+    const now = Date.now();
+    if (action === "expire_credit") {
+      await db.update(credits).set({ expiresAt: new Date(now) }).where(and(eq(credits.userId, req.caller.userId), isNull(credits.usedAt)));
+    } else if (action === "fail_server") {
+      await db.insert(customers).values({ orgId, failNextServer: true }).onConflictDoUpdate({ target: customers.orgId, set: { failNextServer: true } });
+    } else if (action === "fail_charge") {
+      const done = await failsOnRenewal(orgId, true).returning({ id: customers.orgId });
+      if (!done.length) return reply.code(409).send(err("Order something first: there is no card to fail yet."));
+    } else if (action === "renew") {
+      await db.update(subscriptions).set({ periodEnd: new Date(now) }).where(and(eq(subscriptions.orgId, orgId), eq(subscriptions.status, "active")));
+      await runBilling(db, now, orgId);
+    } else if (action === "skip_week") {
+      const week = sqlTag`interval '7 days'`;
+      await db.transaction(async (tx) => {
+        await tx
+          .update(subscriptions)
+          .set({ periodStart: sqlTag`${subscriptions.periodStart} - ${week}`, periodEnd: sqlTag`${subscriptions.periodEnd} - ${week}`, pastDueAt: sqlTag`${subscriptions.pastDueAt} - ${week}` })
+          .where(eq(subscriptions.orgId, orgId));
+        await tx.update(instances).set({ cancelAt: sqlTag`${instances.cancelAt} - ${week}` }).where(eq(instances.orgId, orgId));
+      });
+      await runBilling(db, now, orgId);
+    } else {
+      return reply.code(400).send(err("Unknown test control."));
+    }
+    return { ok: true };
+  });
+
+  // ---- when a server could not be created ------------------------------------------------------------
+
+  /** The team's instance whose setup failed, with its subscription. */
+  const failedOne = async (orgId: string, id: string) => {
+    const [row] = await db
+      .select({ i: instances, s: subscriptions })
+      .from(instances)
+      .innerJoin(subscriptions, eq(subscriptions.instanceId, instances.id))
+      .where(and(eq(instances.id, id), eq(instances.orgId, orgId), isNull(instances.deletedAt)));
+    return row;
+  };
+
+  api.post<{ Params: { id: string }; Body: { region: string } }>("/instances/:id/retry", { preHandler: requireTeamAdmin }, async (req, reply) => {
+    const row = await failedOne(req.caller.orgId, req.params.id);
+    if (!row) return reply.code(404).send(err("That instance does not exist."));
+    if (row.i.status !== "failed") return reply.code(409).send(err("This instance is not waiting for a new location."));
+    const config = await loadPricing(db);
+    const plan = config.plans.find((p) => p.tier === row.i.tier && p.size === row.i.size);
+    const offer = plan ? pickOffer(config, plan, String(req.body?.region), row.i.months as 1 | 3 | 6 | 12) : null;
+    if (!offer) return reply.code(409).send(err("That location has no server for your plan right now."));
+    const [app] = await db.select({ name: catalogApps.name }).from(catalogApps).where(eq(catalogApps.id, row.i.appId));
+    await db.transaction(async (tx) => {
+      const [moved] = await tx
+        .update(instances)
+        .set({ status: "ordered", region: offer.region, offerId: offer.id, offerCost: offer.cost })
+        .where(and(eq(instances.id, row.i.id), eq(instances.status, "failed")))
+        .returning({ id: instances.id });
+      if (!moved) return; // clicked twice
+      await tx.insert(instanceJobs).values(provisionJob(row.i.id, app?.name ?? row.i.appId));
+      // the paid period starts when the server is ordered again, so nothing is lost to the failed attempt
+      const now = Date.now();
+      await tx.update(subscriptions).set({ periodStart: new Date(now), periodEnd: new Date(addMonths(now, row.s.months)) }).where(eq(subscriptions.id, row.s.id));
+      await enqueue(tx as unknown as Db, "instance.ordered", { instanceId: row.i.id });
+    });
+    return viewOne(req.caller.orgId, row.i.id);
+  });
+
+  /** Money back for a server we could not create; credit and coupon are usable again. */
+  api.post<{ Params: { id: string } }>("/instances/:id/refund", { preHandler: requireTeamAdmin }, async (req, reply) => {
+    const row = await failedOne(req.caller.orgId, req.params.id);
+    if (!row) return reply.code(404).send(err("That instance does not exist."));
+    if (row.i.status !== "failed") return reply.code(409).send(err("Only an order we could not deliver can be refunded."));
+    await db.transaction(async (tx) => {
+      const [gone] = await tx
+        .update(instances)
+        .set({ status: "deleted", deletedAt: new Date() })
+        .where(and(eq(instances.id, row.i.id), eq(instances.status, "failed")))
+        .returning({ id: instances.id });
+      if (!gone) return;
+      await tx.update(subscriptions).set({ status: "ended" }).where(eq(subscriptions.id, row.s.id));
+      const paid = await tx.update(invoices).set({ status: "refunded" }).where(and(eq(invoices.subscriptionId, row.s.id), eq(invoices.status, "paid"))).returning({ id: invoices.id });
+      for (const { id } of paid) {
+        await tx.update(credits).set({ usedAt: null, usedInvoiceId: null, cardFingerprint: null }).where(eq(credits.usedInvoiceId, id));
+        await tx.delete(couponRedemptions).where(eq(couponRedemptions.invoiceId, id));
+      }
+    });
+    return { ok: true };
+  });
+
   // ---- instances ----------------------------------------------------------------------------------
 
   const place = async () => new Map((await db.select().from(locations).orderBy(asc(locations.sort))).map((l) => [l.code, { code: l.code, name: l.name, city: l.city ?? undefined }]));
@@ -215,6 +322,7 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
         ipv4: i.ipv4,
         createdAt: i.createdAt.toISOString(),
         cancelAt: i.cancelAt?.toISOString(),
+        suspendedReason: i.suspendedReason ?? undefined,
       };
     });
   }
@@ -224,27 +332,41 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
 
   api.get<{ Params: { id: string } }>("/instances/:id", async (req, reply) => (await viewOne(req.caller.orgId, req.params.id)) ?? reply.code(404).send(err("That instance does not exist.")));
 
+  /** An order we could not deliver is settled by a new location or a refund; deleting or cancelling would keep the money. */
+  const undelivered = async (orgId: string, id: string) => (await failedOne(orgId, id))?.i.status === "failed";
+  const SETTLE_FIRST = "This order could not be set up. Pick another location or take the refund.";
+
   api.delete<{ Params: { id: string } }>("/instances/:id", { preHandler: requireTeamAdmin }, async (req, reply) => {
+    if (await undelivered(req.caller.orgId, req.params.id)) return reply.code(409).send(err(SETTLE_FIRST));
     const done = await db.transaction(async (tx) => {
       const gone = await tx
         .update(instances)
         .set({ status: "deleted", deletedAt: new Date() })
         .where(and(eq(instances.id, req.params.id), eq(instances.orgId, req.caller.orgId), isNull(instances.deletedAt)))
         .returning({ id: instances.id });
-      if (gone.length) await tx.update(subscriptions).set({ status: "ended" }).where(eq(subscriptions.instanceId, gone[0].id));
+      if (gone.length) {
+        const [s] = await tx.select({ id: subscriptions.id }).from(subscriptions).where(eq(subscriptions.instanceId, gone[0].id)).for("update");
+        if (s) {
+          await tx.update(subscriptions).set({ status: "ended", pastDueAt: null }).where(eq(subscriptions.id, s.id));
+          await tx.update(invoices).set({ status: "void" }).where(and(eq(invoices.subscriptionId, s.id), inArray(invoices.status, ["open", "failed"])));
+        }
+      }
       return gone.length;
     });
     return done ? { ok: true } : reply.code(404).send(err("That instance does not exist."));
   });
 
   api.post<{ Params: { id: string } }>("/instances/:id/cancel", { preHandler: requireTeamAdmin }, async (req, reply) => {
+    if (await undelivered(req.caller.orgId, req.params.id)) return reply.code(409).send(err(SETTLE_FIRST));
     await db.transaction(async (tx) => {
       const [s] = await tx
         .select({ s: subscriptions })
         .from(subscriptions)
         .innerJoin(instances, eq(instances.id, subscriptions.instanceId))
         .where(and(eq(instances.id, req.params.id), eq(instances.orgId, req.caller.orgId), isNull(instances.deletedAt)));
-      if (!s) return;
+      if (!s || s.s.status === "ended") return;
+      // nothing has been paid for the time after an unpaid renewal, so cancelling then stops it at once
+      if (s.s.status === "past_due") return endSubscription(tx, s.s.id, req.params.id, new Date());
       await tx.update(subscriptions).set({ status: "cancelled" }).where(eq(subscriptions.id, s.s.id));
       await tx.update(instances).set({ cancelAt: s.s.periodEnd }).where(eq(instances.id, req.params.id));
     });
@@ -252,6 +374,8 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
   });
 
   api.post<{ Params: { id: string } }>("/instances/:id/resume", { preHandler: requireTeamAdmin }, async (req, reply) => {
+    const [ended] = await db.select({ id: subscriptions.id }).from(subscriptions).innerJoin(instances, eq(instances.id, subscriptions.instanceId)).where(and(eq(instances.id, req.params.id), eq(instances.orgId, req.caller.orgId), eq(subscriptions.status, "ended")));
+    if (ended) return reply.code(409).send(err("The paid period is over, so this can no longer be resumed."));
     await db.transaction(async (tx) => {
       const [i] = await tx.select().from(instances).where(and(eq(instances.id, req.params.id), eq(instances.orgId, req.caller.orgId), isNull(instances.deletedAt)));
       if (!i?.cancelAt) return;
@@ -285,7 +409,7 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
   const live = (orgId: string) => and(eq(subscriptions.orgId, orgId), ne(subscriptions.status, "ended"), isNull(instances.deletedAt));
 
   api.get("/billing/summary", async (req): Promise<BillingSummary> => {
-    const rows = await db.select({ s: subscriptions }).from(subscriptions).innerJoin(instances, eq(instances.id, subscriptions.instanceId)).where(and(live(req.caller.orgId), eq(subscriptions.status, "active")));
+    const rows = await db.select({ s: subscriptions }).from(subscriptions).innerJoin(instances, eq(instances.id, subscriptions.instanceId)).where(and(live(req.caller.orgId), ne(subscriptions.status, "cancelled")));
     const next = rows.map((r) => r.s.periodEnd.getTime()).sort((a, b) => a - b)[0];
     return {
       currency: "USD",
@@ -303,7 +427,7 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
         .innerJoin(instances, eq(instances.id, subscriptions.instanceId))
         .where(live(orgId))
         .orderBy(desc(instances.createdAt)),
-      db.select().from(invoices).where(eq(invoices.orgId, orgId)).orderBy(desc(invoices.issuedAt), desc(invoices.number)).limit(100),
+      db.select().from(invoices).where(and(eq(invoices.orgId, orgId), ne(invoices.status, "void"))).orderBy(desc(invoices.issuedAt), desc(invoices.number)).limit(100),
       db.select().from(customers).where(eq(customers.orgId, orgId)),
     ]);
     const apps = await db.select().from(catalogApps);
@@ -318,17 +442,33 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
       renewsAt: s.periodEnd.toISOString().slice(0, 10),
       cancelAt: i.cancelAt?.toISOString().slice(0, 10),
     }));
+    const late = rows.filter((r) => r.s.status === "past_due" && r.s.pastDueAt);
+    const owed = bills.filter((b) => b.status === "failed" || b.status === "open");
+    const since = late.map((r) => r.s.pastDueAt!.getTime()).sort((a, b) => a - b)[0];
+    const oldest = owed[owed.length - 1];
     return {
-      state: "ok",
+      state: rows.some((r) => r.i.suspendedReason === "payment") ? "suspended" : late.length && oldest ? "past_due" : "ok",
+      pastDue:
+        late.length && oldest
+          ? {
+              invoiceId: oldest.id,
+              number: invoiceNumber(oldest.number),
+              amount: owed.reduce((sum, b) => sum + b.amount, 0),
+              failedAt: new Date(since).toISOString(),
+              reason: oldest.failureReason ?? "The charge did not go through.",
+              suspendAt: new Date(since + SUSPEND_AFTER_DAYS * 86_400_000).toISOString(),
+            }
+          : undefined,
+      testPayments: paymentDriver().name === "fake",
       currency: "USD",
       paymentMethod: cust?.cardLast4 ? { brand: cust.cardBrand ?? "Card", last4: cust.cardLast4, expMonth: 12, expYear: new Date().getUTCFullYear() + 3 } : null,
       lines,
       invoices: bills.map((b) => ({
         id: b.id,
-        number: `INV-${String(b.number).padStart(4, "0")}`,
+        number: invoiceNumber(b.number),
         issuedAt: b.issuedAt.toISOString().slice(0, 10),
         amount: b.amount,
-        status: b.status,
+        status: b.status as BillingDetails["invoices"][number]["status"], // void ones are not selected
         description: b.description,
         discount: b.discount || undefined,
       })),

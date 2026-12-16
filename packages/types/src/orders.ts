@@ -100,6 +100,9 @@ export interface CheckoutSession {
 
 export type TestCard = "works" | "declined" | "fails_at_renewal";
 
+/** Fake payments only: make time and failures happen for your own team. */
+export type TestControl = "renew" | "fail_charge" | "skip_week" | "expire_credit" | "fail_server";
+
 export interface TestCardInput {
   card: TestCard;
   /** the same id twice looks like the same physical card ("once per card" test) */

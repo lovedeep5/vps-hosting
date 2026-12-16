@@ -31,7 +31,7 @@ export interface Invoice {
   issuedAt: string;
   /** minor units */
   amount: number;
-  status: "paid" | "open" | "failed";
+  status: "paid" | "open" | "failed" | "refunded";
   /** link to the PDF (hosted by the payment provider) */
   pdfUrl?: string;
   /** what the charge was for, e.g. "my-site, 3 months" */
@@ -51,4 +51,6 @@ export interface BillingDetails {
   paymentMethod: PaymentMethod | null;
   lines: BillingLine[];
   invoices: Invoice[];
+  /** payments are the test checkout: no money moves, and the test controls exist */
+  testPayments?: boolean;
 }

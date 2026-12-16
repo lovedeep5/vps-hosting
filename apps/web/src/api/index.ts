@@ -50,6 +50,7 @@ import type {
   Quote,
   QuoteRequest,
   TestCardInput,
+  TestControl,
   Domain,
   EnvVar,
   Instance,
@@ -143,6 +144,15 @@ export const instancesApi = {
   /** Undoes a cancellation before it takes effect. */
   resume: (id: string): Promise<Instance> =>
     MOCK_LIVE ? mock(({ now }) => db.resumeInstance(db.getDb(now), id)) : http(`/instances/${enc(id)}/resume`, { method: "POST" }),
+
+  /** Order again in another location, after a server could not be created. */
+  retry: (id: string, region: string): Promise<Instance> => {
+    if (!MOCK_LIVE) return http(`/instances/${enc(id)}/retry`, { method: "POST", body: JSON.stringify({ region }) });
+    return orderChoices().then((options) => mock(({ now }) => db.retryInstance(db.getDb(now), now, id, region, options)));
+  },
+  /** Money back for an order that could not be set up; the instance is removed. */
+  refund: (id: string): Promise<void> =>
+    MOCK_LIVE ? mock(({ now }) => db.refundInstance(db.getDb(now), id)) : http<{ ok: true }>(`/instances/${enc(id)}/refund`, { method: "POST" }).then(() => undefined),
 
   metrics: (id: string): Promise<InstanceMetrics> =>
     USE_MOCKS
@@ -286,14 +296,27 @@ export const billingApi = {
   /** URL of the payment provider's portal (change card, download invoices). */
   portalUrl: (): Promise<string> => (USE_MOCKS ? mock(() => "#") : http("/billing/portal")),
 
-  /** Charges the failed invoice again with the card on file. Paused instances start again when it succeeds. */
-  retryPayment: (): Promise<void> =>
-    USE_MOCKS
-      ? mock(() => {
-          if (getMockBilling() === "ok") throw new Error("Nothing is due.");
+  /** Saves a test card and pays anything owed with it. Paused instances start again when that succeeds. */
+  saveCard: (input: TestCardInput): Promise<void> =>
+    MOCK_LIVE
+      ? mock(({ now }) => {
+          sales.saveCard(now, input);
           setMockBilling("ok");
         })
-      : http("/billing/retry", { method: "POST" }),
+      : http<{ ok: true }>("/test-pay/card", { method: "POST", body: JSON.stringify(input) }).then(() => undefined),
+
+  /** Test payments only: makes time pass or something fail, for this team. */
+  testControl: (action: TestControl): Promise<void> =>
+    MOCK_LIVE
+      ? mock(({ now }) => {
+          if (action === "fail_server") sales.failNextServer(now);
+          else if (action === "expire_credit") sales.expireCredit(now);
+          else if (action === "fail_charge") sales.failNextCharge(now);
+          else if (action === "renew") {
+            if (sales.chargeFails(now)) setMockBilling("past_due");
+          } else if (getMockBilling() === "past_due") setMockBilling("suspended");
+        })
+      : http<{ ok: true }>("/test-pay/controls", { method: "POST", body: JSON.stringify({ action }) }).then(() => undefined),
 };
 
 export const notificationsApi = {

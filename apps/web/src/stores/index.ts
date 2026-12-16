@@ -51,7 +51,7 @@ import type {
   CreditSettings,
   Quote,
   QuoteRequest,
-  TestCardInput,
+  TestCardInput, TestControl,
   Domain,
   EnvVar,
   Instance,
@@ -124,13 +124,28 @@ export const useInstances = createResource<
 
 export const useUsage = createResource<UsageSummary>(usageApi.summary);
 export const useBilling = createResource<BillingSummary>(billingApi.summary);
-export const useBillingDetails = createResource<BillingDetails, { retryPayment: () => Promise<void> }>(billingApi.details, (_set, get) => ({
-  retryPayment: async () => {
-    await billingApi.retryPayment();
+export const useBillingDetails = createResource<
+  BillingDetails,
+  { saveCard: (card: TestCardInput) => Promise<void>; testControl: (action: TestControl) => Promise<void> }
+>(billingApi.details, (_set, get) => {
+  /** Either can change what is owed, which instances run and what credit is left. */
+  const refresh = async () => {
     await Promise.all([get().load(), useInstances.getState().load()]);
     for (const id of Object.keys(useInstance.getState().byKey)) useInstance.getState().load(id);
-  },
-}));
+    useBilling.getState().load();
+    useCredit.getState().load();
+  };
+  return {
+    saveCard: async (card) => {
+      await billingApi.saveCard(card);
+      await refresh();
+    },
+    testControl: async (action) => {
+      await billingApi.testControl(action);
+      await refresh();
+    },
+  };
+});
 export const useNotifications = createResource<AppNotification[], { markRead: (ids?: string[]) => Promise<void> }>(notificationsApi.list, (set) => ({
   markRead: async (ids) => set({ data: await notificationsApi.markRead(ids) }),
 }));
@@ -240,6 +255,17 @@ export const instanceActions = {
     return job;
   },
   cancel: async (id: string) => putInstance(await instancesApi.cancel(id)),
+  retry: async (id: string, region: string) => {
+    const i = await instancesApi.retry(id, region);
+    useInstance.getState().put(id, i);
+    putInstance(i);
+    if (i.activeJob) watchJob(i.activeJob.id);
+  },
+  refund: async (id: string) => {
+    await instancesApi.refund(id);
+    await Promise.all([useInstances.getState().load(), useBillingDetails.getState().load(), useCredit.getState().load()]);
+    useBilling.getState().load();
+  },
   resume: async (id: string) => putInstance(await instancesApi.resume(id)),
   downloadBackup: (id: string, backupId: string) => backupsApi.downloadUrl(id, backupId),
   saveSchedule: async (id: string, s: BackupSchedule) => useBackupSchedule.getState().put(id, await backupsApi.saveSchedule(id, s)),

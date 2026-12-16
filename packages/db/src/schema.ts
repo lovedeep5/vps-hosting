@@ -175,6 +175,8 @@ export const customers = pgTable("customers", {
   cardFingerprint: text("card_fingerprint"),
   /** test card that works now but is declined at renewal */
   cardFailsAtRenewal: boolean("card_fails_at_renewal").notNull().default(false),
+  /** test control: creating the next server fails on the first option tried */
+  failNextServer: boolean("fail_next_server").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -198,6 +200,7 @@ export const instances = pgTable(
     offerId: text("offer_id").notNull(),
     offerCost: integer("offer_cost").notNull(),
     cancelAt: timestamp("cancel_at", { withTimezone: true }),
+    suspendedReason: text("suspended_reason", { enum: ["payment", "abuse"] }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
@@ -223,6 +226,9 @@ export const subscriptions = pgTable(
     couponId: text("coupon_id"),
     /** payments the coupon still covers; null = every payment */
     couponPaymentsLeft: integer("coupon_payments_left"),
+    /** set while a renewal is unpaid */
+    pastDueAt: timestamp("past_due_at", { withTimezone: true }),
+    retries: integer("retries").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("subscriptions_instance_idx").on(t.instanceId), index("subscriptions_org_idx").on(t.orgId)],
@@ -240,7 +246,9 @@ export const invoices = pgTable(
     amount: integer("amount").notNull(),
     /** coupon and credit taken off */
     discount: integer("discount").notNull().default(0),
-    status: text("status", { enum: ["paid", "open", "failed"] }).notNull(),
+    status: text("status", { enum: ["paid", "open", "failed", "refunded", "void"] }).notNull(),
+    /** why the last charge did not go through */
+    failureReason: text("failure_reason"),
     issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("invoices_org_idx").on(t.orgId)],
@@ -284,6 +292,8 @@ export const credits = pgTable(
     usedAt: timestamp("used_at", { withTimezone: true }),
     /** the card that paid the order it was used on (welcome credit: once per card) */
     cardFingerprint: text("card_fingerprint"),
+    /** the invoice it was spent on, so a refund can give it back */
+    usedInvoiceId: text("used_invoice_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -326,6 +336,8 @@ export const couponRedemptions = pgTable(
     userId: text("user_id").notNull(),
     invoiceId: text("invoice_id").notNull(),
     discount: integer("discount").notNull(),
+    /** a later payment of the same subscription: counts towards the money taken off, not towards the uses */
+    renewal: boolean("renewal").notNull().default(false),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("coupon_redemptions_coupon_idx").on(t.couponId), uniqueIndex("coupon_redemptions_invoice_idx").on(t.invoiceId)],

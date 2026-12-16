@@ -84,7 +84,7 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [x] 2.1 Plans, locations, offers, prices and stock served by the API (`/order/options`, `/admin/pricing`); admin Plans and pricing and the order form (tier, plan, location, period, sold out) on real data (pulled from 7.5). Stock and costs are set by hand until the provider drivers; adding new offers or plans comes with those drivers
 - [x] 2.2 Order and test checkout (fake payment driver) with welcome credit and coupons; instance, subscription and invoice saved (`apps/api/src/orders.ts`, `payments.ts`, `sales.ts`; admin Coupons and Credit). Servers are not created: the worker only records the order, and instance tabs that need a server say so
 - [x] 2.3 Simulated provisioning and order status: the worker's fake provider (`apps/worker/src/provision.ts`) walks a paid order through ordered > provisioning > deploying > running in about a minute, writing `instance_jobs` steps the console polls (`GET /jobs/:id`). Resumable and safe to run twice
-- 2.4 Billing lifecycle: renewal, failed payment, suspend, cancel
+- [x] 2.4 Billing lifecycle: renewal at the ordered price, failed payment (retries on days 1, 3, 5; paused after 7), cancel to the end of the paid period with data kept 30 days, and "server could not be created" (another offer, then another location or a refund). Rules in `packages/db/src/billing.ts`, run by the worker every minute
 
 **Phase 2.5: Template system** (design in section 6; spec before building)
 - 2.5.1 Template format and validation

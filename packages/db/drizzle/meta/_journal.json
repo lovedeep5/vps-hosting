@@ -43,6 +43,13 @@
       "when": 1797359225206,
       "tag": "0005_minor_hiroim",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797444392803,
+      "tag": "0006_cuddly_silhouette",
+      "breakpoints": true
     }
   ]
 }

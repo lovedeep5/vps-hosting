@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { money, SIZE_ORDER, shortDate } from "@/lib/format";
+import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { errText, ORDERS_ONLY, instanceActions, toast, useApps, useInstances, useOrderOptions } from "@/stores";
 import type { Instance, SizeId } from "@vps/types";
@@ -118,6 +119,10 @@ function Cancel({ i }: { i: Instance }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const ends = "at the end of the paid period";
+  const now = useNow();
+
+  // the paid period is over: the notice above says what happens to the data
+  if (i.status === "stopped" && i.cancelAt && now && Date.parse(i.cancelAt) <= now) return null;
 
   if (i.cancelAt)
     return (
@@ -150,7 +155,7 @@ function Cancel({ i }: { i: Instance }) {
       <p className="mt-1 max-w-[640px] text-sm text-dim">
         Stops {ends}. It keeps running until then. We keep data and backups for 30 days after, so you can download them or change your mind.
       </p>
-      <Button variant="ghost" size="sm" className="mt-4" disabled={i.status === "suspended"} onClick={() => setOpen(true)}>
+      <Button variant="ghost" size="sm" className="mt-4" onClick={() => setOpen(true)}>
         Cancel {i.name}
       </Button>
       <ConfirmDialog
@@ -165,6 +170,7 @@ function Cancel({ i }: { i: Instance }) {
       >
         <p>It runs until the end of the period you paid for, and you are not charged again. There are no refunds.</p>
         <p>You can undo this any time before then.</p>
+        <p>If a payment is failing right now, it stops at once and you owe nothing.</p>
       </ConfirmDialog>
     </section>
   );
@@ -178,7 +184,7 @@ function Delete({ i }: { i: Instance }) {
     <section className="border border-bad/60 p-6">
       <h2 className="text-[17px] text-bad">Delete now</h2>
       <p className="mt-1 max-w-[640px] text-sm text-dim">
-        Deletes the server, its data and all backups right away. There are no refunds for the rest of the month (to stop at month end, cancel instead). This
+        Deletes the server, its data and all backups right away. There are no refunds for the rest of the paid period (to stop when it ends, cancel instead). This
         cannot be undone, so download a backup first.
       </p>
       <Button variant="ghost" size="sm" className="mt-4 border-bad text-bad hover:border-bad hover:bg-bad hover:text-on" disabled={!!i.activeJob} onClick={() => setOpen(true)}>

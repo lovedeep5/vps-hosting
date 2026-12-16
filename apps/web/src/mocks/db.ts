@@ -427,6 +427,30 @@ export function createInstance(d: Db, now: number, input: CreateInstanceInput, o
   return inst;
 }
 
+/** Setup could not create a server: the job stops and the order waits for a new location or a refund. */
+export function failProvision(d: Db, id: string) {
+  const i = findInstance(d, id);
+  if (i.activeJob) delete d.jobs[i.activeJob.id];
+  i.activeJob = undefined;
+  i.status = "failed";
+}
+
+export function retryInstance(d: Db, now: number, id: string, region: string, options: OrderOptions): Instance {
+  const i = findInstance(d, id);
+  const to = options.regions.find((r) => r.code === region);
+  if (i.status !== "failed") throw new Error("This instance is not waiting for a new location.");
+  if (!to) throw new Error("That location has no server for your plan right now.");
+  i.region = to;
+  startJob(d, now, i, "provision");
+  i.status = "provisioning";
+  return i;
+}
+
+export function refundInstance(d: Db, id: string) {
+  if (findInstance(d, id).status !== "failed") throw new Error("Only an order we could not deliver can be refunded.");
+  d.instances = d.instances.filter((x) => x.id !== id);
+}
+
 export function deleteInstance(d: Db, id: string) {
   const i = findInstance(d, id);
   if (i.activeJob) throw new Error("Wait for the current task to finish, then delete.");
@@ -633,6 +657,7 @@ export function billingDetails(d: Db, now: number, state: BillingState = "ok"): 
         };
   return {
     ...d.billing,
+    testPayments: true,
     state,
     pastDue,
     invoices: pastDue ? [{ id: "in_7", number: "INV-0007", issuedAt: failedAt.slice(0, 10), amount: total, status: "failed" }, ...d.billing.invoices] : d.billing.invoices,

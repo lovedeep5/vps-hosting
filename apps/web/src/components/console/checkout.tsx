@@ -129,36 +129,7 @@ export function Checkout({ id }: { id: string }) {
 
       <div className="mt-8 grid grid-cols-[minmax(0,1fr)_380px] items-start gap-8 max-[1100px]:grid-cols-1">
         <Reveal index={1} y={12} className="border border-line">
-          <p className="label border-b border-line px-6 py-4">Test card</p>
-          <div role="radiogroup" aria-label="Test card" className="grid">
-            {CARDS.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                role="radio"
-                aria-checked={card === c.id}
-                onClick={() => setCard(c.id)}
-                className={cn("border-b border-line px-6 py-4 text-left transition-colors duration-300", card === c.id ? "bg-paper text-ink" : "hover:bg-raised")}
-              >
-                <span className="block font-semibold">{c.title}</span>
-                <span className="mt-0.5 block text-sm opacity-70">{c.note}</span>
-              </button>
-            ))}
-          </div>
-          <div className="p-6">
-            <label htmlFor="card-id" className="label block">
-              Card ID (optional)
-            </label>
-            <input
-              id="card-id"
-              value={cardId}
-              onChange={(e) => setCardId(e.target.value.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40))}
-              placeholder="e.g. my-card"
-              spellCheck={false}
-              className="mt-2 h-11 w-full max-w-[360px] border border-line bg-transparent px-3 font-mono text-sm outline-none placeholder:text-dim focus:border-paper"
-            />
-            <p className="mt-2 max-w-[520px] text-sm text-dim">Use the same ID on two orders to act as the same card. A welcome credit can be used once per card.</p>
-          </div>
+          <CardPicker card={card} onCard={setCard} cardId={cardId} onCardId={setCardId} />
         </Reveal>
 
         <Reveal index={2} y={12} className="sticky top-24 border border-line max-[1100px]:static">
@@ -206,6 +177,44 @@ export function Checkout({ id }: { id: string }) {
             </p>
           </div>
         </Reveal>
+      </div>
+    </>
+  );
+}
+
+/** The fake card: what it does when charged, and an optional ID to reuse the same "card". */
+export function CardPicker({ card, onCard, cardId, onCardId }: { card: TestCard; onCard: (c: TestCard) => void; cardId: string; onCardId: (v: string) => void }) {
+  return (
+    <>
+      <p className="label border-b border-line px-6 py-4">Test card</p>
+      <div role="radiogroup" aria-label="Test card" className="grid">
+        {CARDS.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            role="radio"
+            aria-checked={card === c.id}
+            onClick={() => onCard(c.id)}
+            className={cn("border-b border-line px-6 py-4 text-left transition-colors duration-300", card === c.id ? "bg-paper text-ink" : "hover:bg-raised")}
+          >
+            <span className="block font-semibold">{c.title}</span>
+            <span className="mt-0.5 block text-sm opacity-70">{c.note}</span>
+          </button>
+        ))}
+      </div>
+      <div className="p-6">
+        <label htmlFor="card-id" className="label block">
+          Card ID (optional)
+        </label>
+        <input
+          id="card-id"
+          value={cardId}
+          onChange={(e) => onCardId(e.target.value.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40))}
+          placeholder="e.g. my-card"
+          spellCheck={false}
+          className="mt-2 h-11 w-full max-w-[360px] border border-line bg-transparent px-3 font-mono text-sm outline-none placeholder:text-dim focus:border-paper"
+        />
+        <p className="mt-2 max-w-[520px] text-sm text-dim">Use the same ID on two orders to act as the same card. A welcome credit can be used once per card.</p>
       </div>
     </>
   );

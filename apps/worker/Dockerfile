@@ -7,8 +7,10 @@ WORKDIR /repo
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/worker/package.json apps/worker/
 COPY packages/db/package.json packages/db/
+COPY packages/types/package.json packages/types/
 RUN pnpm install --frozen-lockfile --prod --filter @vps/worker... && rm -rf /pnpm/store
 COPY packages/db packages/db
+COPY packages/types packages/types
 COPY apps/worker apps/worker
 USER node
 WORKDIR /repo/apps/worker

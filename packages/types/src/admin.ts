@@ -10,7 +10,7 @@ export interface AdminUser {
   /** ISO */
   createdAt: string;
   lastSeenAt: string;
-  status: "active" | "trial" | "suspended" | "past_due";
+  status: "active" | "suspended" | "past_due";
   instances: number;
   /** monthly revenue from this user, minor units */
   mrr: number;

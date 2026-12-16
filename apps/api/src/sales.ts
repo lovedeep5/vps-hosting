@@ -80,7 +80,7 @@ export async function listCoupons(db: Db): Promise<Coupon[]> {
   const [rows, used] = await Promise.all([
     db.select().from(coupons).orderBy(desc(coupons.createdAt)),
     db
-      .select({ id: couponRedemptions.couponId, n: sqlTag<number>`count(*)::int`, sum: sqlTag<number>`coalesce(sum(${couponRedemptions.discount}), 0)::int` })
+      .select({ id: couponRedemptions.couponId, n: sqlTag<number>`(count(*) filter (where not ${couponRedemptions.renewal}))::int`, sum: sqlTag<number>`coalesce(sum(${couponRedemptions.discount}), 0)::int` })
       .from(couponRedemptions)
       .groupBy(couponRedemptions.couponId),
   ]);

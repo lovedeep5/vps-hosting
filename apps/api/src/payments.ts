@@ -37,6 +37,17 @@ export function paymentDriver(): PaymentDriver {
   return fakeDriver;
 }
 
+/** A new setup job for an instance, with payment already confirmed. */
+export function provisionJob(instanceId: string, appName: string) {
+  const labels = ["Payment confirmed", "Creating your server", "Installing Docker and the agent", `Deploying ${appName}`, "Issuing SSL certificate", "Health check"];
+  return {
+    id: `job_${randomUUID().replace(/-/g, "").slice(0, 16)}`,
+    instanceId,
+    kind: "provision",
+    steps: labels.map((label, n) => ({ label, state: n === 0 ? ("done" as const) : ("pending" as const) })),
+  };
+}
+
 /** The order cannot go through; the whole attempt is rolled back and the customer is told why. */
 class Declined extends Error {}
 
@@ -62,6 +73,7 @@ export async function handlePaymentEvent(db: Db, event: PaymentEvent, now = Date
       const offer = plan ? pickOffer(config, plan, input.region, input.months) : null;
       if (!offer) throw new Declined("That server is no longer available there. Pick another location.");
 
+      const invoiceId = `inv_${randomUUID()}`;
       // credit: still unused and unexpired, and a welcome credit only once per card
       if (session.creditId) {
         const [credit] = await tx.select().from(credits).where(eq(credits.id, session.creditId)).for("update");
@@ -71,7 +83,7 @@ export async function handlePaymentEvent(db: Db, event: PaymentEvent, now = Date
           const taken = await tx.select({ id: credits.id }).from(credits).where(and(eq(credits.kind, "welcome"), eq(credits.cardFingerprint, event.card.fingerprint)));
           if (taken.length) throw new Declined("This card has already been used for a welcome credit. Use a different card.");
         }
-        await tx.update(credits).set({ usedAt: new Date(now), cardFingerprint: event.card?.fingerprint ?? null }).where(eq(credits.id, credit.id));
+        await tx.update(credits).set({ usedAt: new Date(now), usedInvoiceId: invoiceId, cardFingerprint: event.card?.fingerprint ?? null }).where(eq(credits.id, credit.id));
       }
 
       let couponPaymentsLeft: number | null = null;
@@ -79,11 +91,11 @@ export async function handlePaymentEvent(db: Db, event: PaymentEvent, now = Date
       if (session.couponId && quote.couponDiscount > 0) {
         [couponRow] = await tx.select().from(coupons).where(eq(coupons.id, session.couponId)).for("update");
         if (!couponRow) throw new Declined("That code no longer exists.");
-        const [{ n }] = await tx.select({ n: sqlTag<number>`count(*)::int` }).from(couponRedemptions).where(eq(couponRedemptions.couponId, couponRow.id));
+        const [{ n }] = await tx.select({ n: sqlTag<number>`count(*)::int` }).from(couponRedemptions).where(and(eq(couponRedemptions.couponId, couponRow.id), eq(couponRedemptions.renewal, false)));
         const [{ mine }] = await tx
           .select({ mine: sqlTag<number>`count(*)::int` })
           .from(couponRedemptions)
-          .where(and(eq(couponRedemptions.couponId, couponRow.id), eq(couponRedemptions.orgId, session.orgId)));
+          .where(and(eq(couponRedemptions.couponId, couponRow.id), eq(couponRedemptions.orgId, session.orgId), eq(couponRedemptions.renewal, false)));
         const [paid] = await tx.select({ id: invoices.id }).from(invoices).where(and(eq(invoices.orgId, session.orgId), eq(invoices.status, "paid"))).limit(1);
         const why = couponProblem(toCoupon(couponRow, n), { now, tier: input.tier, size: input.size, months: input.months, usedByTeam: mine, hasPaidBefore: !!paid });
         if (why) throw new Declined(why);
@@ -108,13 +120,7 @@ export async function handlePaymentEvent(db: Db, event: PaymentEvent, now = Date
       });
       // the setup job exists from the moment of payment, so the console can show it straight away
       const [app] = await tx.select({ name: catalogApps.name }).from(catalogApps).where(eq(catalogApps.id, input.appId));
-      const steps = ["Payment confirmed", "Creating your server", "Installing Docker and the agent", `Deploying ${app?.name ?? "the app"}`, "Issuing SSL certificate", "Health check"];
-      await tx.insert(instanceJobs).values({
-        id: `job_${randomUUID().replace(/-/g, "").slice(0, 16)}`,
-        instanceId,
-        kind: "provision",
-        steps: steps.map((label, n) => ({ label, state: n === 0 ? ("done" as const) : ("pending" as const) })),
-      });
+      await tx.insert(instanceJobs).values(provisionJob(instanceId, app?.name ?? "the app"));
       const [sub] = await tx
         .insert(subscriptions)
         .values({
@@ -129,7 +135,6 @@ export async function handlePaymentEvent(db: Db, event: PaymentEvent, now = Date
           couponPaymentsLeft,
         })
         .returning({ id: subscriptions.id });
-      const invoiceId = `inv_${randomUUID()}`;
       await tx.insert(invoices).values({
         id: invoiceId,
         orgId: session.orgId,

@@ -55,8 +55,8 @@ export const AREAS: Record<Area, AreaConfig> = {
         items: [
           { href: BASE, label: "Overview", icon: LayoutGrid, match: (p) => p === BASE },
           { href: `${BASE}/instances`, label: "Instances", icon: Server, match: under(`${BASE}/instances`), badge: "instances" },
-          { href: `${BASE}/apps`, label: "Apps", icon: Boxes, match: (p) => p.startsWith(`${BASE}/apps`) || p.startsWith(`${BASE}/new`) || p.startsWith(`${BASE}/checkout`) },
-          { href: `${BASE}/billing`, label: "Billing", icon: CreditCard, match: under(`${BASE}/billing`), teamAdminOnly: true },
+          { href: `${BASE}/apps`, label: "Apps", icon: Boxes, match: (p) => p.startsWith(`${BASE}/apps`) || p.startsWith(`${BASE}/new`) || (p.startsWith(`${BASE}/checkout`) && p !== `${BASE}/checkout/card`) },
+          { href: `${BASE}/billing`, label: "Billing", icon: CreditCard, match: (p) => p.startsWith(`${BASE}/billing`) || p === `${BASE}/checkout/card`, teamAdminOnly: true },
         ],
       },
       {

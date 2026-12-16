@@ -1,6 +1,6 @@
 import { Queue, Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
-import { connect, DEAD_LETTER_QUEUE, JOB_QUEUE, jobRuns, WORKER_HEARTBEAT_KEY, env } from "@vps/db";
+import { connect, DEAD_LETTER_QUEUE, JOB_QUEUE, jobRuns, runBilling, WORKER_HEARTBEAT_KEY, env } from "@vps/db";
 import { handlers } from "./handlers.ts";
 import { relayOnce } from "./relay.ts";
 
@@ -10,6 +10,8 @@ export type WorkerOptions = {
   /** BullMQ key prefix; tests use a unique one */
   prefix?: string;
   relayEveryMs?: number;
+  /** how often renewals and unpaid bills are looked at; 0 = never (tests) */
+  billingEveryMs?: number;
   log?: (msg: string) => void;
 };
 
@@ -79,6 +81,16 @@ export async function startWorker(opts: WorkerOptions = {}) {
   const beat = () => conn.set(WORKER_HEARTBEAT_KEY, new Date().toISOString(), "EX", 30).catch(() => {});
   await beat();
   const heartbeat = setInterval(beat, 10_000);
+
+  // renewals, retries, pauses and endings: once a minute, never two runs at the same time
+  let billing: Promise<void> | null = null;
+  const bill = () => {
+    billing ??= runBilling(db)
+      .catch((e) => log(`billing error: ${e instanceof Error ? e.message : e}`))
+      .finally(() => (billing = null));
+  };
+  const billingEvery = opts.billingEveryMs ?? 60_000;
+  const billingTimer = billingEvery ? setInterval(bill, billingEvery) : undefined;
   log("started");
 
   return {
@@ -87,6 +99,8 @@ export async function startWorker(opts: WorkerOptions = {}) {
     async stop() {
       stopped = true;
       clearInterval(heartbeat);
+      clearInterval(billingTimer);
+      await billing;
       await relayLoop;
       await worker.close();
       await queue.close();

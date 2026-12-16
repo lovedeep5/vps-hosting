@@ -2,7 +2,7 @@
 process.env.FAKE_STEP_SCALE = "0.01";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { connect, enqueue, eq, instanceJobs, instances, runMigrations } from "@vps/db";
+import { connect, customers, enqueue, eq, instanceJobs, instances, offers, plans, runMigrations, tierPlans } from "@vps/db";
 import { provisionFake } from "../src/provision.ts";
 import { startWorker } from "../src/worker.ts";
 
@@ -14,12 +14,14 @@ const run = `${process.pid}${Date.now()}`;
 
 before(async () => {
   await runMigrations(DATABASE_URL);
-  worker = await startWorker({ databaseUrl: DATABASE_URL, redisUrl: REDIS_URL, prefix: `prov-${run}`, relayEveryMs: 100, log: () => {} });
+  worker = await startWorker({ databaseUrl: DATABASE_URL, redisUrl: REDIS_URL, prefix: `prov-${run}`, relayEveryMs: 100, billingEveryMs: 0, log: () => {} });
 });
 after(async () => {
   await worker.stop();
   await sql`delete from instance_jobs where instance_id like ${`ins_prov_${run}%`}`;
   await sql`delete from instances where id like ${`ins_prov_${run}%`}`;
+  await sql`delete from customers where org_id = ${`org_prov_${run}`}`;
+  await db.delete(offers).where(eq(offers.region, `zz${run}`));
   await sql.end();
 });
 
@@ -75,4 +77,31 @@ test("a deleted order is not set up", async () => {
   await db.update(instances).set({ status: "deleted", deletedAt: new Date() }).where(eq(instances.id, id));
   assert.deepEqual(await provisionFake(db, id), { skipped: true });
   assert.equal((await state(id)).i.status, "deleted");
+});
+
+test("a server that cannot be created is bought from the next option, and the order fails when there is none", async () => {
+  // its own region, so the real catalog is left alone; the plan rows come with the seeded catalog or are added here
+  const region = `zz${run}`;
+  await db.insert(plans).values({ size: "1gb", name: "1 GB", cpu: 1, memoryGb: 1, diskGb: 25 }).onConflictDoNothing();
+  await db.insert(tierPlans).values({ tier: "standard", size: "1gb", minProfit: 50, price1: 900, price3: 2600, price6: 4900, price12: 9000 }).onConflictDoNothing();
+  const offer = (id: string, cost: number) => ({ id: `${id}_${run}`, tier: "standard" as const, size: "1gb", region, provider: "digitalocean" as const, sku: id, cpu: 1, memoryGb: 1, diskGb: 25, cost });
+  await db.insert(offers).values([offer("first", 200), offer("second", 300)]);
+  const failNext = () => db.insert(customers).values({ orgId: `org_prov_${run}`, failNextServer: true }).onConflictDoUpdate({ target: customers.orgId, set: { failNextServer: true } });
+
+  const a = `ins_prov_${run}_d`;
+  await order(a);
+  await db.update(instances).set({ region, offerId: `first_${run}` }).where(eq(instances.id, a));
+  await failNext();
+  await provisionFake(db, a);
+  const ok = await state(a);
+  assert.deepEqual([ok.i.status, ok.i.offerId], ["running", `second_${run}`]);
+
+  await db.update(offers).set({ inStock: false }).where(eq(offers.id, `second_${run}`));
+  const b = `ins_prov_${run}_e`;
+  await order(b);
+  await db.update(instances).set({ region, offerId: `first_${run}` }).where(eq(instances.id, b));
+  await failNext();
+  assert.deepEqual(await provisionFake(db, b), { failed: true });
+  const bad = await state(b);
+  assert.deepEqual([bad.i.status, bad.j.status, bad.j.steps[1].state], ["failed", "failed", "failed"]);
 });
