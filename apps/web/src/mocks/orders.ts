@@ -16,6 +16,7 @@ import type {
 } from "@vps/types";
 import { mockCatalog } from "./data";
 import * as db from "./db";
+import { customerApps, orderable } from "./templates";
 
 const DAY = 86_400_000;
 
@@ -120,8 +121,8 @@ export function quote(now: number, req: QuoteRequest, options: OrderOptions): { 
 export function placeOrder(now: number, input: CreateInstanceInput, options: OrderOptions): CreateInstanceResult {
   const s = sales(now);
   const name = input.name.trim().toLowerCase();
-  const app = mockCatalog.find((a) => a.id === input.appId);
-  if (!app || app.license.commercialHosting !== "yes") throw new Error("That app cannot be installed.");
+  const app = mockCatalog.find((a) => a.id === input.appId) ?? customerApps(now).find((a) => a.id === input.appId);
+  if (!app || !orderable(now, app.id)) throw new Error("That app is not available.");
   if (!/^[a-z][a-z0-9-]{1,30}[a-z0-9]$/.test(name)) throw new Error("Use 3-32 lowercase letters, numbers and dashes.");
   if (db.getDb(now).instances.some((i) => i.name === name)) throw new Error(`The name ${name} is taken. Pick another.`);
   const plan = options.plans.find((p) => p.tier === input.tier && p.size === input.size);

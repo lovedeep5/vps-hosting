@@ -21,7 +21,7 @@ export function buildServer(
   const app = Fastify({ logger: opts.logger ?? true });
   // The web app lives on another origin and sends the Clerk token as a header (no cookies).
   const webOrigins = opts.webOrigins ?? list(process.env.WEB_ORIGINS) ?? ["http://localhost:3000"];
-  app.register(cors, { origin: webOrigins, allowedHeaders: ["authorization", "content-type"], methods: ["GET", "POST", "PUT", "DELETE"] });
+  app.register(cors, { origin: webOrigins, allowedHeaders: ["authorization", "content-type"], methods: ["GET", "POST", "PUT", "PATCH", "DELETE"] });
 
   /**
    * 200 when Postgres and Redis answer. The worker is reported but does not fail the check,

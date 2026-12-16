@@ -195,6 +195,8 @@ function seed(now: number): AdminDb {
     ...a,
     enabled: a.license.commercialHosting === "yes" && a.id !== "metabase",
     installs: instances.filter((i) => i.appId === a.id).length,
+    published: null,
+    versions: 0,
   }));
 
   const providers = seedProviders(now, instances.length);
@@ -470,16 +472,6 @@ export function cancelJob(now: number, id: string): AdminJob[] {
   d.jobs = d.jobs.filter((x) => x.id !== id);
   log(d, now, { action: "job.cancel", target: { type: "job", id: j.id, label: `${j.kind} ${j.instanceName ?? ""}`.trim() } });
   return d.jobs;
-}
-
-export function setAppEnabled(now: number, id: string, enabled: boolean): AdminApp[] {
-  const d = getAdminDb(now);
-  const a = d.apps.find((x) => x.id === id);
-  if (!a) throw new Error("App not found.");
-  if (enabled && a.license.commercialHosting !== "yes") throw new Error(`${a.name} cannot be enabled until its license allows hosting.`);
-  a.enabled = enabled;
-  log(d, now, { action: enabled ? "app.enable" : "app.disable", target: { type: "app", id: a.id, label: a.name } });
-  return d.apps;
 }
 
 export function savePricing(now: number, p: PricingConfig): PricingConfig {

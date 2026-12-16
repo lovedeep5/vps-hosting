@@ -1,5 +1,6 @@
 import { connect, runMigrations } from "@vps/db";
-import { seedApps, seedDatabase } from "./catalog.ts";
+import { seedApps } from "./apps.ts";
+import { seedDatabase } from "./catalog.ts";
 import { buildServer } from "./server.ts";
 
 if (process.env.SKIP_MIGRATIONS !== "1") {

@@ -3,7 +3,7 @@
 //
 // Every event has an id and is handled once: the same event arriving twice changes nothing the second time.
 import { randomUUID } from "node:crypto";
-import { and, catalogApps, couponRedemptions, coupons, checkoutSessions, credits, customers, enqueue, eq, instanceJobs, instances, invoices, paymentEvents, sqlTag, subscriptions, type Db } from "@vps/db";
+import { and, catalogApps, couponRedemptions, coupons, checkoutSessions, credits, customers, enqueue, eq, instanceJobs, instances, invoices, paymentEvents, sqlTag, subscriptions, templateVersions, type Db } from "@vps/db";
 import { addMonths, couponProblem, pickOffer } from "@vps/types/pricing";
 import type { CreateInstanceInput, Quote } from "@vps/types";
 import { loadPricing } from "./catalog.ts";
@@ -103,6 +103,13 @@ export async function handlePaymentEvent(db: Db, event: PaymentEvent, now = Date
       }
 
       const instanceId = `ins_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+      // the version on sale when the money arrived; if staff just retired it, the newest one there was
+      const [template] = await tx
+        .select({ id: templateVersions.id })
+        .from(templateVersions)
+        .where(eq(templateVersions.appId, input.appId))
+        .orderBy(sqlTag`(${templateVersions.status} = 'published') desc, (${templateVersions.status} = 'retired') desc, ${templateVersions.number} desc`)
+        .limit(1);
       await tx.insert(instances).values({
         id: instanceId,
         orgId: session.orgId,
@@ -115,6 +122,7 @@ export async function handlePaymentEvent(db: Db, event: PaymentEvent, now = Date
         months: input.months,
         status: "ordered",
         offerId: offer.id,
+        templateVersionId: template?.id ?? null,
         offerCost: offer.cost,
         createdAt: new Date(now),
       });

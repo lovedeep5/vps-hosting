@@ -88,8 +88,8 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 
 **Phase 2.5: Template system** (design in section 6; spec: `docs/specs/phase-2-5-templates.md`)
 - [x] 2.5.1 Template format and validation: `packages/templates` reads a Compose file with `x-app`, allows only listed keys, and turns a `docker run` command into a draft
-- 2.5.2 Admin editor: paste Compose file or Docker Hub command, review, versions (draft, tested, published, retired)
-- 2.5.3 First two apps: Uptime Kuma and n8n on Postgres (n8n hidden until licence approval)
+- [x] 2.5.2 Admin editor: paste a Compose file or `docker run` command, checks beside the text, versions (draft, tested, published, retired). Only apps with a published template and a cleared license can be ordered (`apps/api/src/apps.ts`)
+- [x] 2.5.3 First two templates: Uptime Kuma (on sale) and n8n on Postgres (listed as not available until license approval). Images are not yet run on a real server (Phase 3)
 
 **Phase 3: Provisioning pipeline (the core)**
 - 3.1 DigitalOcean driver and pre-built server image (Premium can launch on this alone)

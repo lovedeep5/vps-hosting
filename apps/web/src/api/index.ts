@@ -9,9 +9,14 @@ import { clerkTeam } from "./team-clerk";
 import * as admin from "@/mocks/admin";
 import * as db from "@/mocks/db";
 import * as sales from "@/mocks/orders";
+import * as tpl from "@/mocks/templates";
+import { checkTemplate, templateFromCommand } from "@vps/templates";
 import { SIZE_ORDER } from "@/lib/format";
 import type {
   AdminApp,
+  AdminAppDetail,
+  TemplateCheck,
+  TemplateStatus,
   AdminInstance,
   AdminInstanceDetail,
   AdminJob,
@@ -67,13 +72,6 @@ const enc = encodeURIComponent;
 const MOCK_LIVE = USE_MOCKS && !USE_API;
 /** Orders, billing and checkout are real once the API is live, but there are no real servers until Phase 3: tabs that need one say so. */
 export const ORDERS_ONLY = USE_API;
-
-/** Copy of `o` without `keys` (mock side: strip admin-only fields). */
-function without<T extends object, K extends keyof T>(o: T, ...keys: K[]): Omit<T, K> {
-  const c = { ...o };
-  for (const k of keys) delete c[k];
-  return c;
-}
 
 /** Mock only: when the dev panel says billing is suspended, every live instance shows as paused for payment. */
 function billed(i: Instance): Instance {
@@ -226,19 +224,11 @@ export const jobsApi = {
 };
 
 export const appsApi = {
-  /** Every app in the catalog, including ones not yet installable (check license.commercialHosting). */
+  /** Every app customers may see, including ones that cannot be ordered yet (`available` false). */
   list: async (): Promise<CatalogApp[]> => {
-    if (!USE_MOCKS) return http("/apps");
-    const options = await orderChoices().catch(() => null); // the catalog still lists without prices from the API
-    return mock(({ scenario, now }) => {
-      if (scenario === "empty") return [];
-      // customers see enabled apps, plus apps still waiting on a license as "not available yet"
-      return admin
-        .getAdminDb(now)
-        .apps.filter((a) => a.enabled || a.license.commercialHosting === "pending")
-        .map((a) => without(a, "enabled", "installs"))
-        .map((app) => ({ ...app, fromPrice: options ? fromPrice(options, app.minSize, app.fromPrice) : app.fromPrice }));
-    });
+    if (!MOCK_LIVE) return http("/apps");
+    const options = await orderChoices();
+    return mock(({ scenario, now }) => (scenario === "empty" ? [] : tpl.customerApps(now).map((app) => ({ ...app, fromPrice: fromPrice(options, app.minSize, app.fromPrice) }))));
   },
 };
 
@@ -462,11 +452,22 @@ export const adminApi = {
     USE_MOCKS ? mock(({ now }) => admin.retryJob(now, id)) : http(`/admin/jobs/${enc(id)}/retry`, { method: "POST" }),
   cancelJob: (id: string): Promise<AdminJob[]> =>
     USE_MOCKS ? mock(({ now }) => admin.cancelJob(now, id)) : http(`/admin/jobs/${enc(id)}`, { method: "DELETE" }),
-  apps: (): Promise<AdminApp[]> => (USE_MOCKS ? mock(({ now }) => admin.getAdminDb(now).apps) : http("/admin/apps")),
+  apps: (): Promise<AdminApp[]> => (MOCK_LIVE ? mock(({ scenario, now }) => (scenario === "empty" ? [] : [...tpl.adminApps(now)])) : http("/admin/apps")),
   setAppEnabled: (id: string, enabled: boolean): Promise<AdminApp[]> =>
-    USE_MOCKS
-      ? mock(({ now }) => admin.setAppEnabled(now, id, enabled))
-      : http(`/admin/apps/${enc(id)}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
+    MOCK_LIVE ? mock(({ now }) => tpl.setEnabled(now, id, enabled)) : http(`/admin/apps/${enc(id)}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
+  app: (id: string): Promise<AdminAppDetail> => (MOCK_LIVE ? mock(({ now }) => tpl.detail(now, id)) : http(`/admin/apps/${enc(id)}`)),
+  checkTemplate: (text: string): Promise<TemplateCheck> =>
+    MOCK_LIVE ? mock(() => checkTemplate(text)) : http("/admin/templates/check", { method: "POST", body: JSON.stringify({ text }) }),
+  templateFromCommand: (command: string): Promise<{ text: string; ignored: string[] }> =>
+    MOCK_LIVE ? mock(() => templateFromCommand(command)) : http("/admin/templates/from-command", { method: "POST", body: JSON.stringify({ command }) }),
+  createApp: (text: string): Promise<AdminAppDetail> =>
+    MOCK_LIVE ? mock(({ now }) => tpl.createApp(now, text)) : http("/admin/apps", { method: "POST", body: JSON.stringify({ text }) }),
+  newVersion: (appId: string, text: string): Promise<AdminAppDetail> =>
+    MOCK_LIVE ? mock(({ now }) => tpl.newVersion(now, appId, text)) : http(`/admin/apps/${enc(appId)}/versions`, { method: "POST", body: JSON.stringify({ text }) }),
+  saveVersion: (versionId: string, text: string): Promise<AdminAppDetail> =>
+    MOCK_LIVE ? mock(({ now }) => tpl.saveVersion(now, versionId, text)) : http(`/admin/versions/${enc(versionId)}`, { method: "PUT", body: JSON.stringify({ text }) }),
+  setVersionStatus: (versionId: string, status: TemplateStatus): Promise<AdminAppDetail> =>
+    MOCK_LIVE ? mock(({ now }) => tpl.setStatus(now, versionId, status)) : http(`/admin/versions/${enc(versionId)}/status`, { method: "POST", body: JSON.stringify({ status }) }),
   pricing: (): Promise<PricingConfig> => (MOCK_LIVE ? mock(({ now }) => admin.getAdminDb(now).pricing) : http("/admin/pricing")),
   user: (id: string): Promise<AdminUserDetail> => (USE_MOCKS ? mock(({ now }) => admin.userDetail(now, id)) : http(`/admin/users/${enc(id)}`)),
   /** Records the start of a read-only "view as" session in the audit log. */

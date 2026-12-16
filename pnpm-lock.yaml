@@ -23,6 +23,9 @@ importers:
       '@vps/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@vps/templates':
+        specifier: workspace:*
+        version: link:../../packages/templates
       '@vps/types':
         specifier: workspace:*
         version: link:../../packages/types
@@ -51,6 +54,9 @@ importers:
       '@clerk/ui':
         specifier: ^1.47.3
         version: 1.47.3(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@vps/templates':
+        specifier: workspace:*
+        version: link:../../packages/templates
       '@vps/types':
         specifier: workspace:*
         version: link:../../packages/types

@@ -393,7 +393,7 @@ export function getJob(d: Db, id: string): Job {
 
 export function createInstance(d: Db, now: number, input: CreateInstanceInput, options: OrderOptions): Instance {
   const app = mockCatalog.find((a) => a.id === input.appId);
-  if (!app || app.license.commercialHosting !== "yes") throw new Error("That app cannot be installed.");
+  if (!app) throw new Error("That app cannot be installed.");
   const name = input.name.trim().toLowerCase();
   if (!/^[a-z][a-z0-9-]{1,30}[a-z0-9]$/.test(name)) throw new Error("Use 3-32 lowercase letters, numbers and dashes.");
   if (d.instances.some((i) => i.name === name)) throw new Error(`You already have an instance called ${name}.`);

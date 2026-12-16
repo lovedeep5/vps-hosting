@@ -111,7 +111,7 @@ function Palette({ area, placeholder, close }: { area: Area; placeholder: string
               .filter((i) => has(i.name, i.appName, i.domain))
               .map((i) => ({ group: "Instances", label: i.name, hint: `${i.appName} · ${i.domain}`, href: `${BASE}/instances/${i.id}` })),
             ...(apps ?? [])
-              .filter((a) => a.license.commercialHosting === "yes" && has(a.name, a.category))
+              .filter((a) => a.available && has(a.name, a.category))
               .map((a) => ({ group: "New instance", label: a.name, hint: a.category, href: `${BASE}/new/${a.id}` })),
           ];
     return [...out.slice(0, needle ? 12 : 6), ...pages];

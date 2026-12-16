@@ -21,6 +21,9 @@ import {
 } from "@/api";
 import type {
   AdminApp,
+  AdminAppDetail,
+  TemplateCheck,
+  TemplateStatus,
   AdminInstance,
   AdminInstanceDetail,
   AdminJob,
@@ -397,8 +400,50 @@ export const useAdminJobs = createResource<AdminJob[], { retry: (id: string) => 
   }),
 );
 export const useAdminApps = createResource<AdminApp[], { setEnabled: (id: string, on: boolean) => Promise<void> }>(adminApi.apps, (set) => ({
-  setEnabled: async (id, on) => set({ data: await adminApi.setAppEnabled(id, on) }),
+  setEnabled: async (id, on) => {
+    set({ data: await adminApi.setAppEnabled(id, on) });
+    useApps.getState().load();
+  },
 }));
+export const useAdminApp = createKeyedResource<AdminAppDetail>(adminApi.app);
+
+/** Put a changed app into the detail store and refresh both catalogs. */
+function putApp(d: AdminAppDetail) {
+  useAdminApp.getState().put(d.app.id, d);
+  useAdminApps.getState().load();
+  useApps.getState().load();
+  return d.app.id;
+}
+export const templateActions = {
+  fromCommand: (command: string) => adminApi.templateFromCommand(command),
+  create: async (text: string) => putApp(await adminApi.createApp(text)),
+  draft: async (appId: string, text: string) => putApp(await adminApi.newVersion(appId, text)),
+  save: async (_appId: string, versionId: string, text: string) => putApp(await adminApi.saveVersion(versionId, text)),
+  setStatus: async (_appId: string, versionId: string, status: TemplateStatus) => putApp(await adminApi.setVersionStatus(versionId, status)),
+};
+
+/** Checks of the text in the editor. Only the newest answer is kept. */
+export const useTemplateCheck = create<{ result: TemplateCheck | null; status: "idle" | "loading" | "ready" | "error"; ask: (text: string) => Promise<void>; clear: () => void }>()((set) => {
+  let latest = 0;
+  return {
+    result: null,
+    status: "idle",
+    ask: async (text) => {
+      const mine = ++latest;
+      set({ status: "loading" });
+      try {
+        const result = await adminApi.checkTemplate(text);
+        if (mine === latest) set({ result, status: "ready" });
+      } catch {
+        if (mine === latest) set({ status: "error" });
+      }
+    },
+    clear: () => {
+      latest++;
+      set({ result: null, status: "idle" });
+    },
+  };
+});
 export const usePricing = createResource<PricingConfig, { save: (p: PricingConfig) => Promise<void> }>(adminApi.pricing, (set) => ({
   save: async (p) => set({ data: await adminApi.savePricing(p) }),
 }));

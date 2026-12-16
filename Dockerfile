@@ -13,8 +13,10 @@ ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/web/package.json apps/web/
 COPY packages/types/package.json packages/types/
+COPY packages/templates/package.json packages/templates/
 RUN pnpm install --frozen-lockfile --filter @vps/web...
 COPY packages/types packages/types
+COPY packages/templates packages/templates
 COPY apps/web apps/web
 RUN mkdir -p apps/web/public && pnpm --filter @vps/web build
 

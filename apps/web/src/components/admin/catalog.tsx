@@ -1,11 +1,15 @@
 "use client";
 
+import { Plus } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AppGlyph } from "@/components/apps/app-glyph";
 import { PageTitle, SIZE } from "@/components/console/parts";
 import { StatusTag, type Tone } from "@/components/dashboard/status";
 import { LoadError } from "@/components/shell/load-error";
+import { buttonVariants } from "@/components/ui/button";
 import { Switch } from "@/components/ui/field";
+import { cn } from "@/lib/utils";
 import { errText, toast, useAdminApps } from "@/stores";
 import type { CommercialHosting } from "@vps/types";
 import { EmptyRow, SkeletonRows, TableCard, td, th } from "./ui";
@@ -30,8 +34,13 @@ export function AdminCatalog() {
       title="Catalog"
       sub={
         apps
-          ? `${apps.filter((a) => a.enabled).length} of ${apps.length} templates on sale. An app can only go on sale when its license allows commercial hosting.`
+          ? `${apps.filter((a) => a.enabled && a.published).length} of ${apps.length} apps on sale. An app needs a published template and a license that allows commercial hosting.`
           : " "
+      }
+      actions={
+        <Link href="/admin/catalog/new" className={buttonVariants({ variant: "primary", size: "sm" })}>
+          <Plus strokeWidth={1.6} /> New app
+        </Link>
       }
     />
   );
@@ -64,6 +73,7 @@ export function AdminCatalog() {
             <tr>
               <th className={th}>App</th>
               <th className={th}>Version</th>
+              <th className={th}>Template</th>
               <th className={th}>Smallest size</th>
               <th className={th}>License</th>
               <th className={`${th} text-right`}>Installs</th>
@@ -72,25 +82,26 @@ export function AdminCatalog() {
           </thead>
           <tbody>
             {!apps ? (
-              <SkeletonRows cols={6} />
+              <SkeletonRows cols={7} />
             ) : apps.length === 0 ? (
-              <EmptyRow cols={6}>No templates yet.</EmptyRow>
+              <EmptyRow cols={7}>No apps yet.</EmptyRow>
             ) : (
               apps.map((a) => {
                 const [tone, text] = LICENSE[a.license.commercialHosting];
-                const allowed = a.license.commercialHosting === "yes";
+                const allowed = a.license.commercialHosting === "yes" && !!a.published;
                 return (
                   <tr key={a.id} className="hover:bg-raised">
                     <td className={td}>
                       <span className="flex items-center gap-3">
                         <AppGlyph glyph={a.glyph} color={a.color} size={32} />
-                        <span>
-                          <span className="block font-semibold">{a.name}</span>
+                        <Link href={`/admin/catalog/${a.id}`} className="group">
+                          <span className="block font-semibold group-hover:underline">{a.name}</span>
                           <span className="block text-xs text-dim">{a.category}</span>
-                        </span>
+                        </Link>
                       </span>
                     </td>
                     <td className={`${td} font-mono text-xs`}>{a.version}</td>
+                    <td className={cn(td, !a.published && "text-dim")}>{a.published ? `v${a.published} published` : a.versions ? "Draft only" : "None"}</td>
                     <td className={td}>{SIZE[a.minSize]}</td>
                     <td className={td}>
                       <span className="flex items-center gap-3">
@@ -109,11 +120,11 @@ export function AdminCatalog() {
                     <td className={`${td} text-right`}>
                       <span className="inline-flex items-center gap-3">
                         {!allowed && (
-                          <span className="text-xs text-dim">{a.license.commercialHosting === "pending" ? "Waiting on approval" : "License blocks it"}</span>
+                          <span className="text-xs text-dim">{a.license.commercialHosting === "pending" ? "Waiting on approval" : a.license.commercialHosting === "no" ? "License blocks it" : "No template"}</span>
                         )}
                         <Switch
                           label={`${a.name} on sale`}
-                          checked={a.enabled}
+                          checked={a.enabled && allowed}
                           disabled={!allowed || busy === a.id}
                           onChange={(on) => toggle(a.id, a.name, on)}
                         />

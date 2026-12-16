@@ -31,4 +31,6 @@ export interface CatalogApp {
   /** monthly price of minSize, minor units */
   fromPrice: number;
   currency: string;
+  /** false: listed, but cannot be ordered yet (no published template, or the licence is not cleared) */
+  available: boolean;
 }

@@ -6,7 +6,8 @@ import { after, before, test } from "node:test";
 import { checkoutSessions, connect, coupons, credits, customers, eq, instances, invoices, organizations, runMigrations, settings, sqlTag, subscriptions, users } from "@vps/db";
 import { computeQuote, couponDiscount } from "@vps/types/pricing";
 import type { BillingDetails, Coupon, CouponInput, CheckoutSession, CreateInstanceResult, CreditInfo, Instance, Quote } from "@vps/types";
-import { seedApps, seedDatabase } from "../src/catalog.ts";
+import { seedApps } from "../src/apps.ts";
+import { seedDatabase } from "../src/catalog.ts";
 import { buildServer } from "../src/server.ts";
 
 const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://vps:vps@localhost:55432/vps";

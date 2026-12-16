@@ -165,6 +165,45 @@ export const catalogApps = pgTable("apps", {
   version: text("version").notNull(),
   minSize: text("min_size").notNull(),
   enabled: boolean("enabled").notNull().default(true),
+  category: text("category").notNull().default(""),
+  tagline: text("tagline").notNull().default(""),
+  description: text("description").notNull().default(""),
+  features: jsonb("features").$type<string[]>().notNull().default([]),
+  website: text("website").notNull().default(""),
+  glyph: text("glyph").notNull().default("box"),
+  color: text("color").notNull().default("paper"),
+  licenseName: text("license_name").notNull().default(""),
+  licenseUrl: text("license_url").notNull().default(""),
+  hosting: text("hosting").$type<"yes" | "no" | "pending">().notNull().default("pending"),
+});
+
+/** App templates (packages/templates). Only a draft changes; one published version per app. */
+export const templateVersions = pgTable(
+  "template_versions",
+  {
+    id: text("id").primaryKey(),
+    appId: text("app_id")
+      .notNull()
+      .references(() => catalogApps.id),
+    number: integer("number").notNull(),
+    text: text("text").notNull(),
+    status: text("status").$type<"draft" | "tested" | "published" | "retired">().notNull().default("draft"),
+    by: text("by_user_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("template_versions_number").on(t.appId, t.number), uniqueIndex("template_versions_one_published").on(t.appId).where(sql`${t.status} = 'published'`)],
+);
+
+/** What staff changed. */
+export const auditLog = pgTable("audit_log", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  by: text("by_user_id").notNull(),
+  action: text("action").notNull(),
+  targetType: text("target_type").notNull(),
+  targetId: text("target_id").notNull(),
+  detail: text("detail"),
 });
 
 /** Payment details per team. The card is only a brand, last 4 and a fingerprint; the fake driver has no real card. */
@@ -197,6 +236,8 @@ export const instances = pgTable(
     /** empty until a server exists */
     ipv4: text("ipv4").notNull().default(""),
     /** the server option we picked and what it costs us per month (never shown to customers) */
+    /** the template it was ordered with; kept when a newer one is published */
+    templateVersionId: text("template_version_id"),
     offerId: text("offer_id").notNull(),
     offerCost: integer("offer_cost").notNull(),
     cancelAt: timestamp("cancel_at", { withTimezone: true }),

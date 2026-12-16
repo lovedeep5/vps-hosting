@@ -1,6 +1,6 @@
 # Phase 2.5: app templates
 
-Status: approved 2026-12-17. 2.5.1 is built.
+Status: approved 2026-12-17. All three steps are built.
 
 ## Goal
 An admin can add an app by pasting a Compose file or a `docker run` command, fix what the checks flag, and publish a

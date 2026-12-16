@@ -5,6 +5,7 @@ import type { FastifyInstance } from "fastify";
 import { and, asc, catalogApps, checkoutSessions, couponRedemptions, coupons, credits, customers, desc, endSubscription, enqueue, eq, inArray, instanceJobs, KEEP_DAYS, payOutstanding, runBilling, SUSPEND_AFTER_DAYS, instances, invoices, isNull, locations, ne, sqlTag, subscriptions, type Db } from "@vps/db";
 import { addMonths, computeQuote, couponProblem, pickOffer } from "@vps/types/pricing";
 import type { BillingDetails, BillingLine, BillingSummary, CheckoutSession, CreateInstanceInput, CreateInstanceResult, Instance, InstanceStatus, Job, JobKind, Quote, QuoteRequest, TestCardInput, TestControl } from "@vps/types";
+import { orderableApp } from "./apps.ts";
 import { requireTeamAdmin } from "./auth.ts";
 import { loadPricing } from "./catalog.ts";
 import { handlePaymentEvent, paymentDriver, provisionJob, type Card } from "./payments.ts";
@@ -27,8 +28,8 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
   /** Checks a choice against the catalog and works out the total, coupon and credit. Throws Refused. */
   async function build(caller: { userId: string; orgId: string }, body: QuoteRequest & { name?: string; region?: string }, now = Date.now()) {
     const config = await loadPricing(db);
-    const [app] = await db.select().from(catalogApps).where(eq(catalogApps.id, String(body?.appId)));
-    if (!app || !app.enabled) throw new Refused("That app is not available.");
+    const app = await orderableApp(db, String(body?.appId));
+    if (!app) throw new Refused("That app is not available.");
     const plan = config.plans.find((p) => p.onSale && p.tier === body?.tier && p.size === body?.size);
     if (!plan) throw new Refused("That plan is not on sale.");
     const mem = (id: string) => config.sizes.find((s) => s.id === id)?.memoryGb ?? 0;

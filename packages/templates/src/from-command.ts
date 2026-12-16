@@ -114,7 +114,7 @@ export function templateFromCommand(command: string): { text: string; ignored: s
       name: id.replace(/(^|-)([a-z])/g, (_, dash: string, c: string) => (dash ? " " : "") + c.toUpperCase()),
       category: "Other",
       tagline: "Say in one line what it does.",
-      license: { name: "Check the licence", commercialHosting: "pending", url: "https://example.com/license" },
+      license: { name: "Check the license", commercialHosting: "pending", url: "https://example.com/license" },
       main: { service: "app", port: port ?? 80 },
       health: { path: "/" },
       minSize: "1gb",

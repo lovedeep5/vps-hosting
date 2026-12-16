@@ -72,7 +72,7 @@ export function checkTemplate(text: string): TemplateCheck {
   for (const k of Object.keys(root)) if (!TOP_KEYS.includes(k)) error([k], WHY[k] ? `"${k}" ${WHY[k]}.` : `"${k}" is not allowed at the top level.`);
 
   const x: Obj = isObj(root["x-app"]) ? root["x-app"] : {};
-  if (!isObj(root["x-app"])) error([], "Add an x-app section with the app's name, licence, main port and smallest plan.");
+  if (!isObj(root["x-app"])) error([], "Add an x-app section with the app's name, license, main port and smallest plan.");
   const services: Obj = isObj(root.services) ? root.services : {};
   if (!Object.keys(services).length) error(["services"], "Add at least one service.");
 
@@ -187,7 +187,7 @@ export function checkTemplate(text: string): TemplateCheck {
   const licName = typeof lic.name === "string" ? lic.name.slice(0, 60) : "";
   const hosting = lic.commercialHosting === true ? "yes" : lic.commercialHosting === false ? "no" : lic.commercialHosting;
   if (!licName || !["yes", "no", "pending"].includes(String(hosting))) error(["x-app", "license"], 'x-app.license needs a name and commercialHosting: "yes", "no" or "pending".');
-  else if (hosting !== "yes") warn(["x-app", "license"], "The licence does not allow selling this yet, so it cannot go on sale.");
+  else if (hosting !== "yes") warn(["x-app", "license"], "The license does not allow selling this yet, so it cannot go on sale.");
   const licUrl = isObj(x.license) ? link(lic.url, ["x-app", "license"], "x-app.license.url") : "";
 
   const minSize = str("minSize", 4, true);

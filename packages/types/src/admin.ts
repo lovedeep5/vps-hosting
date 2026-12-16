@@ -60,6 +60,10 @@ export interface AdminApp extends CatalogApp {
   /** visible and orderable by customers; only possible when license.commercialHosting is "yes" */
   enabled: boolean;
   installs: number;
+  /** number of the published template version */
+  published: number | null;
+  /** how many template versions exist */
+  versions: number;
 }
 
 /** A server we can buy to fill a plan in one location. The cheapest usable one is chosen. */

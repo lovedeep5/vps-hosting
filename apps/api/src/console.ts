@@ -4,6 +4,7 @@ import type { FastifyInstance } from "fastify";
 import { eq, notificationPrefs, sqlTag, type Db } from "@vps/db";
 import type { ActivityEvent, AppNotification, NotificationKey, NotificationPrefs, UsagePoint, UsageSummary } from "@vps/types";
 import { authenticate, requireTeamAdmin, type AuthOptions } from "./auth.ts";
+import { appRoutes } from "./apps.ts";
 import { catalogRoutes } from "./catalog.ts";
 import { ordersRoutes } from "./orders.ts";
 import { salesRoutes } from "./sales.ts";
@@ -24,6 +25,7 @@ export function consoleRoutes(app: FastifyInstance, db: Db, auth: AuthOptions) {
     api.addHook("preHandler", authenticate(db, auth));
 
     catalogRoutes(api, db, process.env.BASE_DOMAIN ?? "yourbrand.com");
+    appRoutes(api, db);
 
     const baseDomain = process.env.BASE_DOMAIN ?? "yourbrand.com";
     salesRoutes(api, db);

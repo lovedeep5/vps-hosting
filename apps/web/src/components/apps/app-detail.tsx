@@ -102,12 +102,14 @@ function Ready({ app }: { app: CatalogApp }) {
           <div>
             <p className="label text-on/65">Not available yet</p>
             <p className="mt-1.5 text-[22px] font-bold tracking-[-.02em]">
-              {app.license.commercialHosting === "pending" ? "Waiting on the license holder." : "The license does not allow hosting."}
+              {app.license.commercialHosting === "pending" ? "Waiting on the license holder." : app.license.commercialHosting === "yes" ? "We are still preparing this app." : "The license does not allow hosting."}
             </p>
             <p className="mt-1 max-w-[560px]">
               {app.license.commercialHosting === "pending"
                 ? `We only offer ${app.name} once its makers approve hosting in writing. You can still read about it here.`
-                : `${app.name}'s license does not allow it to be sold as a hosted service.`}
+                : app.license.commercialHosting === "yes"
+                  ? `${app.name} can be ordered once we have finished setting it up and testing it.`
+                  : `${app.name}'s license does not allow it to be sold as a hosted service.`}
             </p>
           </div>
         </Reveal>

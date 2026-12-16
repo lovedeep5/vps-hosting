@@ -52,3 +52,22 @@ export interface TemplateCheck {
   /** absent while there is an error */
   info?: TemplateInfo;
 }
+
+export type TemplateStatus = "draft" | "tested" | "published" | "retired";
+
+export interface TemplateVersion {
+  id: string;
+  number: number;
+  status: TemplateStatus;
+  /** the Compose file; only a draft can change */
+  text: string;
+  updatedAt: string;
+  /** who saved it last */
+  by: string;
+}
+
+export interface AdminAppDetail {
+  app: import("./admin.ts").AdminApp;
+  /** newest first */
+  versions: TemplateVersion[];
+}
