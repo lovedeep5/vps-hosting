@@ -1,8 +1,9 @@
 // Real servers: create one for a paid order, and destroy it when the order no longer needs one. Deleting, refunding
 // and data expiry only change the database; the reconcile loop here notices and removes the server, so every path is
 // covered and a failed delete is simply tried again.
-import { and, eq, inArray, instanceJobs, instances, ne, plans, servers, settings, sqlTag, type Db } from "@vps/db";
-import { FIRST_BOOT } from "./first-boot.ts";
+import { randomBytes } from "node:crypto";
+import { and, eq, inArray, instanceJobs, instances, isNull, lt, ne, plans, servers, settings, sqlTag, type Db } from "@vps/db";
+import { firstBoot } from "./first-boot.ts";
 
 export interface ServerSpec {
   name: string;
@@ -30,12 +31,16 @@ const ATTEMPTS = 3;
 const RETRY_AFTER_MS = 2 * 60_000;
 /** How long a server we cannot find may still be on its way. */
 const IN_FLIGHT_MS = 15 * 60_000;
+/** A new server whose agent has not checked in by now never will. */
+const CHECK_IN_MS = 15 * 60_000;
 export const serverName = (instanceId: string) => `vh-${instanceId.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
 export interface Options {
   now?: () => number;
   /** between polls for the address; tests use 0 */
   pollMs?: number;
+  /** where new servers reach the control plane (AGENT_API_URL) */
+  agentUrl?: string;
 }
 
 const liveServer = (instanceId: string) => and(eq(servers.instanceId, instanceId), ne(servers.status, "deleted"));
@@ -64,7 +69,7 @@ export async function provisionReal(db: Db, cloud: Cloud, instanceId: string, op
     if (conf?.value.paused || (conf?.value.limit !== undefined && n >= conf.value.limit)) return { state: "wait" as const };
     const [made] = await tx
       .insert(servers)
-      .values({ id: `srv_${crypto.randomUUID()}`, instanceId, provider: "digitalocean", name: serverName(instanceId), updatedAt: new Date(now()) })
+      .values({ id: `srv_${crypto.randomUUID()}`, instanceId, provider: "digitalocean", name: serverName(instanceId), registrationToken: randomBytes(32).toString("base64url"), updatedAt: new Date(now()) })
       .returning();
     return { state: "mine" as const, row: made };
   });
@@ -89,7 +94,7 @@ export async function provisionReal(db: Db, cloud: Cloud, instanceId: string, op
     const [plan] = await db.select().from(plans).where(eq(plans.size, inst.size));
     if (!plan) throw new NoCapacity(`Unknown plan ${inst.size}.`);
     // an earlier attempt may have made the server and lost the answer: never create a second one
-    const providerId = row.providerId ?? (await cloud.find(row.name)) ?? (await cloud.create({ name: row.name, region: inst.region, cpu: plan.cpu, memoryGb: plan.memoryGb, diskGb: plan.diskGb, userData: FIRST_BOOT }));
+    const providerId = row.providerId ?? (await cloud.find(row.name)) ?? (await cloud.create({ name: row.name, region: inst.region, cpu: plan.cpu, memoryGb: plan.memoryGb, diskGb: plan.diskGb, userData: firstBoot(opts.agentUrl ?? process.env.AGENT_API_URL ?? "", row.registrationToken ?? "") }));
     await db.update(servers).set({ providerId, updatedAt: new Date(now()) }).where(eq(servers.id, row.id));
 
     let ip: string | null = null;
@@ -101,7 +106,7 @@ export async function provisionReal(db: Db, cloud: Cloud, instanceId: string, op
     await db.update(servers).set({ ip, status: "active", error: null, updatedAt: new Date(now()) }).where(eq(servers.id, row.id));
     await db.update(instances).set({ ipv4: ip }).where(eq(instances.id, instanceId));
     steps[1].state = "done";
-    steps[2].state = "running"; // the agent takes it from here (step 3.2)
+    steps[2].state = "running"; // finished by the agent's first check-in (apps/api/src/agent.ts)
     await save();
     return { created: providerId };
   } catch (e) {
@@ -117,6 +122,26 @@ export async function provisionReal(db: Db, cloud: Cloud, instanceId: string, op
   }
 }
 
+/** Fails orders whose new server never checked in; the loop below then removes the server. */
+async function failSilent(db: Db, opts: Options & { only?: string[]; log?: (m: string) => void }) {
+  const before = new Date((opts.now ?? Date.now)() - CHECK_IN_MS);
+  const silent = await db
+    .select({ s: servers, job: instanceJobs })
+    .from(servers)
+    .innerJoin(instances, eq(instances.id, servers.instanceId))
+    .innerJoin(instanceJobs, and(eq(instanceJobs.instanceId, servers.instanceId), eq(instanceJobs.kind, "provision"), eq(instanceJobs.status, "running")))
+    .where(and(eq(servers.status, "active"), isNull(servers.lastSeenAt), lt(servers.updatedAt, before), isNull(instances.deletedAt), opts.only ? inArray(servers.instanceId, opts.only) : undefined));
+  for (const { s, job } of silent) {
+    const steps = job.steps.map((x) => (x.state === "running" ? { ...x, state: "failed" as const } : x));
+    await db.transaction(async (tx) => {
+      await tx.update(servers).set({ error: "The agent never checked in." }).where(eq(servers.id, s.id));
+      await tx.update(instanceJobs).set({ steps, status: "failed", note: null, finishedAt: new Date() }).where(eq(instanceJobs.id, job.id));
+      await tx.update(instances).set({ status: "failed" }).where(eq(instances.id, s.instanceId));
+    });
+    opts.log?.(`no check-in from the server for ${s.instanceId}`);
+  }
+}
+
 /**
  * Destroys servers whose order is deleted or failed, then moves waiting and interrupted orders on. `only` limits it to
  * some instances (tests share a database).
@@ -124,6 +149,7 @@ export async function provisionReal(db: Db, cloud: Cloud, instanceId: string, op
 export async function reconcile(db: Db, cloud: Cloud, opts: Options & { only?: string[]; log?: (m: string) => void } = {}) {
   const now = opts.now ?? Date.now;
   const log = opts.log ?? (() => {});
+  await failSilent(db, opts);
   const rows = await db
     .select({ s: servers, status: instances.status, deletedAt: instances.deletedAt })
     .from(servers)

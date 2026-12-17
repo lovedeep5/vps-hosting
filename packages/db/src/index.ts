@@ -8,7 +8,7 @@ export * from "./schema.ts";
 export * from "./jobs.ts";
 export * from "./billing.ts";
 export { schema };
-export { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql as sqlTag } from "drizzle-orm";
+export { and, asc, desc, eq, gt, inArray, isNull, lt, ne, or, sql as sqlTag } from "drizzle-orm";
 
 export function env(name: string, fallback?: string): string {
   const v = process.env[name] ?? fallback;

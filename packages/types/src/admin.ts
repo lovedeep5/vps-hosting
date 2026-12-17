@@ -232,5 +232,14 @@ export interface ServerOverview extends ServerSettings {
     status: "creating" | "active";
     error?: string;
     createdAt: string;
+    agent: {
+      /** waiting: no check-in yet */
+      state: "waiting" | "online" | "offline";
+      lastSeenAt?: string;
+      memoryTotalMb?: number;
+      memoryAvailableMb?: number;
+      diskTotalGb?: number;
+      diskFreeGb?: number;
+    };
   }[];
 }

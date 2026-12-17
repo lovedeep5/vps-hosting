@@ -3,6 +3,7 @@ import Fastify from "fastify";
 import { Redis } from "ioredis";
 import { connect, env, WORKER_HEARTBEAT_KEY } from "@vps/db";
 import type { HealthStatus } from "@vps/types";
+import { agentRoutes } from "./agent.ts";
 import type { AuthOptions } from "./auth.ts";
 import { clerkWebhook } from "./clerk-webhook.ts";
 import { consoleRoutes } from "./console.ts";
@@ -13,7 +14,7 @@ const withTimeout = <T>(p: Promise<T>, ms: number) =>
 const list = (v?: string) => (v ? v.split(",").map((s) => s.trim()).filter(Boolean) : undefined);
 
 export function buildServer(
-  opts: { databaseUrl?: string; redisUrl?: string; logger?: boolean; clerkWebhookSecret?: string; auth?: AuthOptions; webOrigins?: string[] } = {},
+  opts: { databaseUrl?: string; redisUrl?: string; logger?: boolean; clerkWebhookSecret?: string; auth?: AuthOptions; webOrigins?: string[]; agentBinary?: string } = {},
 ) {
   const { sql, db } = connect(opts.databaseUrl, 5);
   const redis = new Redis(opts.redisUrl ?? env("REDIS_URL"), { maxRetriesPerRequest: 1, lazyConnect: true });
@@ -48,6 +49,9 @@ export function buildServer(
   });
 
   clerkWebhook(app, db, opts.clerkWebhookSecret ?? process.env.CLERK_WEBHOOK_SIGNING_SECRET);
+
+  // customer servers call these with their own tokens, not a Clerk session
+  agentRoutes(app, db, opts.agentBinary ?? process.env.AGENT_BINARY);
 
   const auth = opts.auth ?? { jwtKey: process.env.CLERK_JWT_KEY, secretKey: process.env.CLERK_SECRET_KEY, authorizedParties: webOrigins };
   if (auth.jwtKey || auth.secretKey) consoleRoutes(app, db, auth);

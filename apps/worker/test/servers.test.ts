@@ -9,6 +9,7 @@ const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://vps:vps@localhost:5
 const { sql, db } = connect(DATABASE_URL, 3);
 const run = `${process.pid}${Date.now()}`;
 const made: string[] = [];
+process.env.AGENT_API_URL = "https://api.example.com";
 let addedPlan = false;
 
 /** Keeps what was asked of it; `fail` makes create throw, `lose` creates the server but loses the answer. */
@@ -72,6 +73,9 @@ test("an order gets one server, however often it runs, and deleting the instance
   await provisionReal(db, cloud, id, { now: later });
   assert.equal(state.creates.length, 1);
   assert.deepEqual([state.creates[0].name, state.creates[0].memoryGb], [serverName(id), 1]);
+  const token = (await look(id)).s.registrationToken;
+  assert.ok(token && token.length > 30 && state.creates[0].userData.includes(token), "the server gets its own one-time token");
+  assert.ok(state.creates[0].userData.includes("https://api.example.com/agent/binary"));
   const a = await look(id);
   assert.deepEqual([a.s.status, a.s.ip, a.i.ipv4, a.i.status], ["active", "203.0.113.9", "203.0.113.9", "provisioning"]);
   assert.deepEqual(a.j.steps.map((s) => s.state), ["done", "done", "running"]);
@@ -126,6 +130,21 @@ test("paused or at the limit, orders wait and go on by themselves", async () => 
   await reconcile(db, cloud, { only: [id] });
   const now = await look(id);
   assert.deepEqual([state.creates.length, now.s.status, now.j.note], [1, "active", null]);
+});
+
+test("a server whose agent never checks in fails the order and is removed", async () => {
+  const { cloud, state } = pretend();
+  const quiet = await order();
+  const heard = await order();
+  await provisionReal(db, cloud, quiet);
+  await provisionReal(db, cloud, heard);
+  await db.update(servers).set({ lastSeenAt: new Date() }).where(eq(servers.instanceId, heard));
+  await reconcile(db, cloud, { only: [quiet, heard], now: () => Date.now() + 10 * 60_000 });
+  assert.equal(state.destroyed.length, 0, "still within the time allowed");
+  await reconcile(db, cloud, { only: [quiet, heard], now: () => Date.now() + 20 * 60_000 });
+  const a = await look(quiet);
+  assert.deepEqual([a.i.status, a.j.status, a.j.steps[2].state, a.s.status, a.s.error], ["failed", "failed", "failed", "deleted", "The agent never checked in."]);
+  assert.deepEqual([(await look(heard)).s.status, state.destroyed.length], ["active", 1]);
 });
 
 test("the size bought is the cheapest that keeps the plan's promise", () => {

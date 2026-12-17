@@ -677,7 +677,20 @@ export function servers(now: number, empty = false): ServerOverview {
     ? []
     : getAdminDb(now)
         .instances.slice(0, 3)
-        .map((i, n) => ({ id: `srv_${n}`, instanceName: i.name, provider: "digitalocean", providerId: String(512340000 + n), ip: i.ipv4, status: "active" as const, createdAt: i.createdAt }));
+        .map((i, n) => ({
+          id: `srv_${n}`,
+          instanceName: i.name,
+          provider: "digitalocean",
+          providerId: String(512340000 + n),
+          ip: i.ipv4,
+          status: "active" as const,
+          createdAt: i.createdAt,
+          // one of each, so the panel shows all three
+          agent:
+            n === 2
+              ? { state: "waiting" as const }
+              : { state: n === 1 ? ("offline" as const) : ("online" as const), lastSeenAt: new Date(now - (n === 1 ? 26 * 60_000 : 8_000)).toISOString(), memoryTotalMb: 961, memoryAvailableMb: n === 1 ? 240 : 570, diskTotalGb: 24, diskFreeGb: n === 1 ? 4 : 19 },
+        }));
   return { ...serverSettings, waiting: serverSettings.paused && !empty ? 1 : 0, servers: list };
 }
 

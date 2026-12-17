@@ -11,6 +11,7 @@ export function cloudFromEnv(): Cloud | null {
   if (process.env.PROVISIONER !== "digitalocean") return null;
   const token = process.env.DIGITALOCEAN_TOKEN;
   if (!token) throw new Error("PROVISIONER=digitalocean needs DIGITALOCEAN_TOKEN.");
+  if (!process.env.AGENT_API_URL) throw new Error("PROVISIONER=digitalocean needs AGENT_API_URL, the address new servers reach the API at.");
   return digitalOcean(token, process.env.DIGITALOCEAN_SSH_KEY_ID);
 }
 

@@ -3,6 +3,7 @@
 import type { FastifyInstance } from "fastify";
 import { auditLog, desc, eq, instanceJobs, instances, ne, servers, settings, sqlTag, type Db } from "@vps/db";
 import type { ServerOverview, ServerSettings } from "@vps/types";
+import { agentView } from "./agent.ts";
 import { requireStaff } from "./auth.ts";
 
 export function serverRoutes(api: FastifyInstance, db: Db) {
@@ -23,8 +24,9 @@ export function serverRoutes(api: FastifyInstance, db: Db) {
         providerId: s.providerId ?? undefined,
         ip: s.ip,
         status: s.status as "creating" | "active",
-        error: s.error ?? undefined,
+        error: s.error ?? s.agentError ?? undefined,
         createdAt: s.createdAt.toISOString(),
+        agent: agentView(s),
       })),
     };
   }

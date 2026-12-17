@@ -6,10 +6,14 @@ import { LoadError } from "@/components/shell/load-error";
 import { Button } from "@/components/ui/button";
 import { inputClass, Switch } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
+import { duration } from "@/lib/format";
+import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { errText, toast, useServers } from "@/stores";
 import type { ServerOverview } from "@vps/types";
 import { td, th } from "./ui";
+
+const AGENT = { waiting: { tone: "info", text: "Waiting" }, online: { tone: "ok", text: "Online" }, offline: { tone: "bad", text: "Offline" } } as const;
 
 /** Real servers we created: the limit, the pause switch and what is running. States: loading, error, none, list. */
 export function ServersPanel() {
@@ -27,6 +31,7 @@ export function ServersPanel() {
 
 function Panel({ data }: { data: ServerOverview }) {
   const save = useServers((s) => s.save);
+  const now = useNow();
   const [limit, setLimit] = useState(data.limit === null ? "" : String(data.limit));
   const [busy, setBusy] = useState(false);
   const valid = limit === "" || /^\d{1,4}$/.test(limit);
@@ -90,6 +95,9 @@ function Panel({ data }: { data: ServerOverview }) {
                 <th className={th}>Provider id</th>
                 <th className={th}>Address</th>
                 <th className={th}>Status</th>
+                <th className={th}>Agent</th>
+                <th className={th}>Free memory</th>
+                <th className={th}>Free disk</th>
               </tr>
             </thead>
             <tbody>
@@ -102,6 +110,12 @@ function Panel({ data }: { data: ServerOverview }) {
                     <StatusTag tone={s.error ? "bad" : s.status === "active" ? "ok" : "info"} text={s.error ? "Problem" : s.status === "active" ? "Running" : "Creating"} />
                     {s.error && <p className="mt-1 max-w-[320px] text-xs break-words text-bad">{s.error}</p>}
                   </td>
+                  <td className={td}>
+                    <StatusTag tone={AGENT[s.agent.state].tone} text={AGENT[s.agent.state].text} />
+                    {s.agent.lastSeenAt && <p className="mt-1 text-xs whitespace-nowrap text-dim">{now ? `seen ${duration(s.agent.lastSeenAt, now)} ago` : ""}</p>}
+                  </td>
+                  <td className={cn(td, "font-mono whitespace-nowrap")}>{s.agent.memoryTotalMb ? `${s.agent.memoryAvailableMb} of ${s.agent.memoryTotalMb} MB` : "Not yet"}</td>
+                  <td className={cn(td, "font-mono whitespace-nowrap")}>{s.agent.diskTotalGb ? `${s.agent.diskFreeGb} of ${s.agent.diskTotalGb} GB` : "Not yet"}</td>
                 </tr>
               ))}
             </tbody>

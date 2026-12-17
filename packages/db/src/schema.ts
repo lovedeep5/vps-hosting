@@ -419,6 +419,18 @@ export const servers = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    // the agent on the server (apps/api/src/agent.ts)
+    /** one-time: handed to the server at creation, cleared at its first check-in */
+    registrationToken: text("registration_token"),
+    /** sha256 of the token the agent signs its calls with */
+    agentTokenHash: text("agent_token_hash"),
+    agentVersion: text("agent_version"),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    stats: jsonb("stats").$type<{ memoryTotalMb: number; memoryAvailableMb: number; swapUsedMb: number; diskTotalGb: number; diskFreeGb: number }>(),
+    /** what the agent should be running; null = nothing yet */
+    desired: jsonb("desired").$type<{ revision: string; compose: string }>(),
+    appliedRevision: text("applied_revision"),
+    agentError: text("agent_error"),
   },
   (t) => [uniqueIndex("servers_instance_live_idx").on(t.instanceId).where(sql`${t.status} <> 'deleted'`)],
 );

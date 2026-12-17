@@ -93,7 +93,8 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 
 **Phase 3: Provisioning pipeline (the core)**
 - [x] 3.1 DigitalOcean driver and pre-built server image (Premium can launch on this alone). Every server gets a 1.5 GB swap file, created at first boot, as headroom for short memory spikes (owner, 2026-12-17). Containers keep their memory limit and must not set `memswap_limit`, so Docker lets them spill into swap. Done 2026-12-18 and checked on a real 1 GB droplet (swap, Docker, firewall, delete). Starts from plain Ubuntu 24.04; a pre-built image can come later. Spec: `docs/specs/phase-3-provisioning.md`. The preview stays on simulated setup until 3.4
-- 3.2 Agent: registration, heartbeat, desired state
+- [x] 3.2 Agent (`agent/`, Go): registration, heartbeat, desired state. Done 2026-12-18 and checked on a real 1 GB droplet (online in Admin, ran a test container, came back after a reboot)
+- [ ] Before real customers: the agent can update itself (today a server keeps the version it was created with)
 - 3.3 DNS and SSL (Caddy)
 - 3.4 Template engine and first deploy
 - 3.5 Real-time progress to UI, retries and failure handling

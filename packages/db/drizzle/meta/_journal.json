@@ -71,6 +71,13 @@
       "when": 1797533147670,
       "tag": "0009_nervous_scarlet_witch",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797534546070,
+      "tag": "0010_real_mojo",
+      "breakpoints": true
     }
   ]
 }

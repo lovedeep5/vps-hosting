@@ -29,6 +29,12 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+          cache: false
+      - run: test -z "$(gofmt -l .)" && go vet ./... && go test ./...
+        working-directory: agent
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
