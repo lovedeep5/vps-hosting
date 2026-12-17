@@ -5,14 +5,14 @@ import type { TemplateCheck, TemplateInfo, TemplateProblem, TemplateSetting } fr
 
 export const MAX_LENGTH = 64 * 1024;
 
-const SIZES = ["1gb", "2gb", "4gb", "8gb", "16gb"];
-const GLYPHS = ["pen", "pulse", "chart", "flow", "git", "lock", "cloud", "mail", "database", "box"];
-const COLORS = ["paper", "yellow", "rind", "blueberry", "dragonfruit", "watermelon"];
-const SETTING_TYPES = ["text", "choice", "boolean", "secret", "generated", "domain"];
+export const SIZES = ["1gb", "2gb", "4gb", "8gb", "16gb"];
+export const GLYPHS = ["pen", "pulse", "chart", "flow", "git", "lock", "cloud", "mail", "database", "box"];
+export const COLORS = ["paper", "yellow", "rind", "blueberry", "dragonfruit", "watermelon"];
+export const SETTING_TYPES = ["text", "choice", "boolean", "secret", "generated", "domain"];
 
-const TOP_KEYS = ["name", "version", "services", "volumes", "x-app"];
-const SERVICE_KEYS = ["image", "command", "entrypoint", "environment", "volumes", "expose", "depends_on", "restart", "healthcheck", "user", "working_dir", "mem_limit", "deploy", "stop_grace_period", "shm_size", "init", "read_only", "tmpfs", "hostname"];
-const APP_KEYS = ["id", "name", "category", "tagline", "description", "features", "website", "glyph", "color", "license", "main", "health", "minSize", "settings", "addons", "backup", "actions", "proxy"];
+export const TOP_KEYS = ["name", "version", "services", "volumes", "x-app"];
+export const SERVICE_KEYS = ["image", "command", "entrypoint", "environment", "volumes", "expose", "depends_on", "restart", "healthcheck", "user", "working_dir", "mem_limit", "deploy", "stop_grace_period", "shm_size", "init", "read_only", "tmpfs", "hostname"];
+export const APP_KEYS = ["id", "name", "category", "tagline", "description", "features", "website", "glyph", "color", "license", "main", "health", "minSize", "settings", "addons", "backup", "actions", "proxy"];
 const WHY: Record<string, string> = {
   privileged: "gives the app control of the whole server",
   cap_add: "gives the app extra rights on the server",
@@ -26,7 +26,7 @@ const WHY: Record<string, string> = {
   env_file: "reads a file from the server",
   labels: "can change how our proxy routes traffic",
 };
-const POSTGRES_VARS = ["POSTGRES_HOST", "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"];
+export const POSTGRES_VARS = ["POSTGRES_HOST", "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"];
 
 type Obj = Record<string, unknown>;
 type Path = (string | number)[];
@@ -257,4 +257,13 @@ export function checkTemplate(text: string): TemplateCheck {
     images,
   };
   return { problems, info };
+}
+
+/** The variable names a template sets on the service visitors reach. Customers cannot override these. */
+export function templateEnvKeys(text: string): string[] {
+  const service = checkTemplate(text).info?.main.service;
+  if (!service) return [];
+  const env = (parseDocument(text, { merge: true }).toJS() as { services: Record<string, { environment?: unknown }> }).services[service].environment;
+  if (Array.isArray(env)) return env.map((e) => String(e).split("=")[0]);
+  return isObj(env) ? Object.keys(env) : [];
 }

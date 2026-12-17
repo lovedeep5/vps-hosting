@@ -6,6 +6,7 @@ import type { ActivityEvent, AppNotification, NotificationKey, NotificationPrefs
 import { authenticate, requireTeamAdmin, type AuthOptions } from "./auth.ts";
 import { appRoutes } from "./apps.ts";
 import { catalogRoutes } from "./catalog.ts";
+import { envRoutes } from "./env.ts";
 import { ordersRoutes } from "./orders.ts";
 import { salesRoutes } from "./sales.ts";
 
@@ -30,6 +31,7 @@ export function consoleRoutes(app: FastifyInstance, db: Db, auth: AuthOptions) {
     const baseDomain = process.env.BASE_DOMAIN ?? "yourbrand.com";
     salesRoutes(api, db);
     ordersRoutes(api, db, baseDomain);
+    envRoutes(api, db, baseDomain);
 
     api.get("/usage/summary", async (): Promise<UsageSummary> => {
       const now = Date.now();

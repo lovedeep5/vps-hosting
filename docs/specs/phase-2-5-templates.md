@@ -102,7 +102,7 @@ It adds one dependency, a YAML parser.
 ## Build order (each one verified and pushed)
 1. **2.5.1** Format, reading and checks, with tests.
 2. **2.5.2** API, database, admin catalog, app page and editor; customer catalog from the API.
-3. **2.5.3** Templates for Uptime Kuma, and n8n on Postgres (stays off sale until n8n's written approval).
+3. **2.5.3** Templates for Uptime Kuma, and n8n on Postgres. (2026-12-17: n8n on sale for development; see PLAN.md Phase 9.)
 
 ## Done when
 - On the deployed site, staff can paste a Compose file, fix the flagged problems and publish it, and the app
@@ -110,7 +110,7 @@ It adds one dependency, a YAML parser.
 - Every blocked item above has a test that shows it is refused.
 - A published version cannot be changed. A new one does not touch existing instances.
 - An app that is not licensed, or has no published version, cannot be ordered, also by calling the API directly.
-- Uptime Kuma can be ordered and reaches "running" (simulated). n8n is visible as not available.
+- Uptime Kuma and n8n can be ordered and reach "running" (simulated).
 - Customers cannot reach any admin template route.
 
 ## Not included

@@ -281,7 +281,7 @@ test("names are unique across the platform; sold-out and unknown choices are ref
   const taken = await call(b, "POST", "/instances", order({ name: nm }));
   assert.equal(taken.status, 409);
   assert.equal((await call(b, "POST", "/instances", order({ name: "Bad Name!" }))).status, 400);
-  assert.equal((await call(b, "POST", "/instances", order({ appId: "n8n" }))).status, 400); // licence pending
+  assert.equal((await call(b, "POST", "/instances", order({ appId: "ghost" }))).status, 400); // no template
   assert.equal((await call(b, "POST", "/instances", order({ appId: "nextcloud", size: "2gb" }))).status, 400); // needs 4 GB
   assert.equal((await call(b, "POST", "/instances", order({ tier: "standard", region: "sg" }))).status, 409); // not sold there
   assert.equal((await call(b, "POST", "/instances", order({ months: 2 }))).status, 400);

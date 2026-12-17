@@ -1,10 +1,12 @@
-// The templates we ship. They seed an empty catalog; after that the admin area owns them.
+// The templates we ship. They seed an empty catalog; a changed text here becomes a new published version, unless
+// staff have published their own since. Only variables the app cannot run without: customers add the rest themselves.
+// Memory limits were measured with Docker limits and no swap (2026-12-17): the stack has to fit a 1 GB server.
 export const UPTIME_KUMA = `services:
   app:
-    image: louislam/uptime-kuma:1.23.16
+    image: louislam/uptime-kuma:1.23.17
     volumes:
       - data:/app/data
-    mem_limit: 768m
+    mem_limit: 384m
 volumes:
   data:
 x-app:
@@ -32,7 +34,7 @@ x-app:
 
 export const N8N = `services:
   app:
-    image: n8nio/n8n:1.70.3
+    image: n8nio/n8n:3.6.6
     environment:
       DB_TYPE: postgresdb
       DB_POSTGRESDB_HOST: \${POSTGRES_HOST}
@@ -40,12 +42,11 @@ export const N8N = `services:
       DB_POSTGRESDB_USER: \${POSTGRES_USER}
       DB_POSTGRESDB_PASSWORD: \${POSTGRES_PASSWORD}
       N8N_ENCRYPTION_KEY: \${SECRET:encryption_key}
-      N8N_HOST: \${APP_DOMAIN}
       WEBHOOK_URL: \${APP_URL}
-      N8N_PROTOCOL: https
+      N8N_PROXY_HOPS: "1"
     volumes:
       - data:/home/node/.n8n
-    mem_limit: 1536m
+    mem_limit: 640m
 volumes:
   data:
 x-app:
@@ -63,17 +64,12 @@ x-app:
   color: watermelon
   license:
     name: Sustainable Use
-    commercialHosting: pending
+    commercialHosting: "yes"
     url: https://docs.n8n.io/sustainable-use-license/
   main: { service: app, port: 5678 }
   health: { path: /healthz }
-  minSize: 2gb
+  minSize: 1gb
   addons: [postgres]
-  settings:
-    - key: GENERIC_TIMEZONE
-      label: Time zone for schedules
-      type: text
-      default: UTC
   backup: { volumes: [data], databases: [postgres] }
 `;
 

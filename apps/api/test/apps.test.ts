@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { after, before, test } from "node:test";
 import { auditLog, catalogApps, connect, eq, instances, runMigrations, templateVersions } from "@vps/db";
-import { UPTIME_KUMA } from "@vps/templates";
-import type { AdminApp, AdminAppDetail, CatalogApp, CreateInstanceResult, TemplateCheck } from "@vps/types";
+import { N8N, UPTIME_KUMA } from "@vps/templates";
+import type { EnvVar, AdminApp, AdminAppDetail, CatalogApp, CreateInstanceResult, TemplateCheck } from "@vps/types";
 import { seedApps } from "../src/apps.ts";
 import { seedDatabase } from "../src/catalog.ts";
 import { buildServer } from "../src/server.ts";
@@ -22,21 +22,21 @@ const { sql, db } = connect(DATABASE_URL, 2);
 const run = `${process.pid}${Date.now()}`;
 const id = `t${run.slice(-10)}`;
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
-function token(staff: boolean) {
+function token(staff: boolean, org = `org_apps_${run}`) {
   const now = Math.floor(Date.now() / 1000);
-  const payload = { sub: `user_apps_${staff}_${run}`, sid: "sess", iss: "https://clerk.test", azp: WEB, iat: now - 5, nbf: now - 5, exp: now + 60, v: 2, o: { id: `org_apps_${run}`, rol: "admin", slg: "t" }, metadata: { staff } };
+  const payload = { sub: `user_apps_${staff}_${run}`, sid: "sess", iss: "https://clerk.test", azp: WEB, iat: now - 5, nbf: now - 5, exp: now + 60, v: 2, o: { id: org, rol: "admin", slg: "t" }, metadata: { staff } };
   const body = `${b64({ alg: "RS256", typ: "JWT", kid: "ins_test", cat: "cl_B7d4PD111AAA" })}.${b64(payload)}`;
   return `${body}.${sign("RSA-SHA256", Buffer.from(body), privateKey).toString("base64url")}`;
 }
-async function call<T = { error?: string }>(method: "GET" | "POST" | "PUT" | "PATCH", url: string, payload?: unknown, staff = true) {
-  const res = await app.inject({ method, url, headers: { authorization: `Bearer ${token(staff)}`, ...(payload ? { "content-type": "application/json" } : {}) }, payload: payload ? JSON.stringify(payload) : undefined });
+async function call<T = { error?: string }>(method: "GET" | "POST" | "PUT" | "PATCH", url: string, payload?: unknown, staff = true, org?: string) {
+  const res = await app.inject({ method, url, headers: { authorization: `Bearer ${token(staff, org)}`, ...(payload ? { "content-type": "application/json" } : {}) }, payload: payload ? JSON.stringify(payload) : undefined });
   return { status: res.statusCode, body: (res.body ? JSON.parse(res.body) : null) as T };
 }
 
 const template = (tag = "1.0.0", licence = '"yes"') =>
   UPTIME_KUMA.replace("  id: uptime-kuma", `  id: ${id}`)
     .replace("  name: Uptime Kuma", "  name: Test App")
-    .replace("louislam/uptime-kuma:1.23.16", `example/app:${tag}`)
+    .replace("louislam/uptime-kuma:1.23.17", `example/app:${tag}`)
     .replace('commercialHosting: "yes"', `commercialHosting: ${licence}`);
 const order = (appId: string, name: string) => ({ appId, size: "1gb", region: "us", tier: "standard", months: 1, name });
 const shown = async () => (await call<CatalogApp[]>("GET", "/apps", undefined, false)).body.find((a) => a.id === id);
@@ -59,17 +59,16 @@ after(async () => {
   await sql.end();
 });
 
-test("the shipped catalog: Uptime Kuma can be ordered, n8n and apps without a template cannot", async () => {
+test("the shipped catalog: Uptime Kuma and n8n can be ordered, apps without a template cannot", async () => {
   const apps = (await call<CatalogApp[]>("GET", "/apps", undefined, false)).body;
   const by = (i: string) => apps.find((a) => a.id === i);
   assert.equal(by("uptime-kuma")?.available, true);
-  assert.equal(by("n8n")?.available, false);
+  assert.equal(by("n8n")?.available, true);
   assert.equal(by("ghost")?.available, false);
-  for (const appId of ["n8n", "ghost"]) {
+  for (const appId of ["ghost", "umami"]) {
     const r = await call("POST", "/instances", order(appId, `no-${appId}-${run.slice(-8)}`), false);
     assert.equal(r.status, 400, `${appId}: ${JSON.stringify(r.body)}`);
   }
-  assert.equal((await call("PATCH", "/admin/apps/n8n", { enabled: true })).status, 409);
   assert.equal((await call("PATCH", "/admin/apps/ghost", { enabled: true })).status, 409);
 });
 
@@ -89,7 +88,7 @@ test("customers cannot reach any admin template route", async () => {
 });
 
 test("paste, check, test, publish, order; a newer version leaves the old order alone", async () => {
-  const bad = await call<TemplateCheck>("POST", "/admin/templates/check", { text: template().replace("    mem_limit: 768m", "    privileged: true") });
+  const bad = await call<TemplateCheck>("POST", "/admin/templates/check", { text: template().replace("    mem_limit: 384m", "    privileged: true") });
   assert.equal(bad.body.info, undefined);
   assert.match((await call("POST", "/admin/apps", { text: template("latest") })).body.error ?? "", /Line \d+: Pin/);
 
@@ -143,4 +142,48 @@ test("a docker run command comes back as a draft", async () => {
   assert.match(r.body.text, /image: nginx:1.27.0/);
   assert.ok(r.body.ignored.includes("--privileged"));
   assert.equal((await call("POST", "/admin/templates/from-command", { command: "ls" })).status, 400);
+});
+
+test("customers add their own variables; ours cannot be overridden and secrets never come back", async () => {
+  const [instance] = await db.select().from(instances).where(eq(instances.appId, id));
+  const url = `/instances/${instance.id}/env`;
+  const put = (vars: Partial<EnvVar>[]) => call<EnvVar[] & { error?: string }>("PUT", url, vars, false);
+
+  const first = await put([{ key: "TZ", value: "Asia/Kolkata", secret: false }, { key: "API_KEY", value: "s3cret", secret: true }]);
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.deepEqual(first.body.map((v) => [v.key, v.value, v.managed]).slice(1), [["TZ", "Asia/Kolkata", false], ["API_KEY", "", false]]);
+  assert.deepEqual([first.body[0].key, first.body[0].managed], ["APP_URL", true]);
+
+  await put(first.body); // saving what was shown keeps the secret
+  const [row] = await db.select().from(instances).where(eq(instances.id, instance.id));
+  assert.deepEqual(row.env.map((v) => v.value), ["Asia/Kolkata", "s3cret"]);
+
+  for (const [vars, why] of [
+    [[{ key: "APP_URL", value: "x" }], /set by us/],
+    [[{ key: "1BAD", value: "x" }], /not a valid name/],
+    [[{ key: "A", value: "1" }, { key: "A", value: "2" }], /set twice/],
+    [[{ key: "NEW_SECRET", value: "", secret: true }], /Enter a value/],
+  ] as [Partial<EnvVar>[], RegExp][]) {
+    const r = await put(vars);
+    assert.equal(r.status, 400);
+    assert.match(r.body.error ?? "", why);
+  }
+  assert.equal((await call("GET", url, undefined, false, `org_other_${run}`)).status, 404);
+});
+
+test("a shipped template we change replaces ours, and a license we now allow puts it on sale", async () => {
+  const mine = () => db.select().from(templateVersions).where(eq(templateVersions.appId, "n8n"));
+  const before_ = await mine();
+  const live = before_.find((v) => v.status === "published")!;
+  // as the database looked before this release
+  await db.update(templateVersions).set({ text: N8N.replace('commercialHosting: "yes"', "commercialHosting: pending"), by: "system" }).where(eq(templateVersions.id, live.id));
+  await db.update(catalogApps).set({ hosting: "pending", enabled: false }).where(eq(catalogApps.id, "n8n"));
+
+  await seedApps(db);
+  await seedApps(db);
+  const after_ = await mine();
+  assert.equal(after_.length, before_.length + 1, "once, however often it starts");
+  assert.equal(after_.find((v) => v.status === "published")?.text, N8N);
+  const [app] = await db.select().from(catalogApps).where(eq(catalogApps.id, "n8n"));
+  assert.deepEqual([app.hosting, app.enabled, app.minSize], ["yes", true, "1gb"]);
 });

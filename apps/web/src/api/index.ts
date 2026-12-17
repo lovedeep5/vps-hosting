@@ -200,11 +200,11 @@ export const backupsApi = {
 
 export const envApi = {
   get: (id: string): Promise<EnvVar[]> =>
-    USE_MOCKS ? mock(({ now }) => (db.findInstance(db.getDb(now), id), db.getDb(now).env[id] ?? [])) : http(`/instances/${enc(id)}/env`),
+    MOCK_LIVE ? mock(({ now }) => (db.findInstance(db.getDb(now), id), db.getDb(now).env[id] ?? [])) : http(`/instances/${enc(id)}/env`),
 
   /** Replaces the user-owned variables and restarts the app. Managed variables are ignored. */
   save: (id: string, vars: EnvVar[]): Promise<EnvVar[]> =>
-    USE_MOCKS ? mock(({ now }) => db.saveEnv(db.getDb(now), id, vars)) : http(`/instances/${enc(id)}/env`, { method: "PUT", body: JSON.stringify(vars) }),
+    MOCK_LIVE ? mock(({ now }) => db.saveEnv(db.getDb(now), id, vars)) : http(`/instances/${enc(id)}/env`, { method: "PUT", body: JSON.stringify(vars) }),
 };
 
 export const domainsApi = {

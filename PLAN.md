@@ -29,7 +29,7 @@ Rules:
 | Payments / Auth | Stripe / Clerk. No Stripe account yet: build against a **fake payment driver** that sends the same events, swap later |
 | App templates | Stored in the database, edited in the admin area. One Compose file per app with our settings in `x-app` keys |
 | Updates | Pinned versions only. Tested by us, rolled out about a week after release, inside the customer's maintenance window |
-| n8n size | Starts at 2 GB on Postgres (no SQLite plan). Queue mode is a bigger option |
+| n8n size | Smallest plan 1 GB with Postgres (measured: about 470 MB idle, 560 MB peak under light load). Queue mode is a bigger option |
 | CI/CD | Dokploy deploys **our control-plane app only**. It never touches customer servers |
 
 ## 3. Architecture (summary)
@@ -89,7 +89,7 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 **Phase 2.5: Template system** (design in section 6; spec: `docs/specs/phase-2-5-templates.md`)
 - [x] 2.5.1 Template format and validation: `packages/templates` reads a Compose file with `x-app`, allows only listed keys, and turns a `docker run` command into a draft
 - [x] 2.5.2 Admin editor: paste a Compose file or `docker run` command, checks beside the text, versions (draft, tested, published, retired). Only apps with a published template and a cleared license can be ordered (`apps/api/src/apps.ts`)
-- [x] 2.5.3 First two templates: Uptime Kuma (on sale) and n8n on Postgres (listed as not available until license approval). Images are not yet run on a real server (Phase 3)
+- [x] 2.5.3 First two templates: Uptime Kuma and n8n on Postgres, both from 1 GB, memory measured in Docker. n8n is on sale **for development only** (owner, 2026-12-17). Images are not yet run on a real server (Phase 3)
 
 **Phase 3: Provisioning pipeline (the core)**
 - 3.1 DigitalOcean driver and pre-built server image (Premium can launch on this alone)
@@ -131,6 +131,8 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - Custom image (any Docker Hub image as a private one-container template): after Phase 5, on the same pipeline
 
 **Phase 9: Hardening and launch**
+- [ ] Before real customers: switch n8n off sale (Admin > Catalog) unless n8n's written approval has arrived
+- [ ] Before real customers: encrypt customers' environment variable values in the database
 - 9.1 Email notifications
 - 9.2 Alerts, monitoring, status page
 - 9.3 Security pass (rate limits, secrets, abuse handling, credit and coupon abuse)

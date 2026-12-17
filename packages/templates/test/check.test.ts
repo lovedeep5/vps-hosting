@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BUILTIN, checkTemplate, templateFromCommand, UPTIME_KUMA } from "../src/index.ts";
+import { BUILTIN, checkTemplate, N8N, suggest, templateEnvKeys, templateFromCommand, UPTIME_KUMA } from "../src/index.ts";
 
 const errors = (text: string) =>
   checkTemplate(text)
@@ -8,20 +8,20 @@ const errors = (text: string) =>
     .map((p) => p.message)
     .join(" | ");
 /** Uptime Kuma with a line added inside its service (it becomes line 7). */
-const withService = (line: string) => UPTIME_KUMA.replace("    mem_limit: 768m\n", () => `    mem_limit: 768m\n${line}\n`);
+const withService = (line: string) => UPTIME_KUMA.replace("    mem_limit: 384m\n", () => `    mem_limit: 384m\n${line}\n`);
 
 test("the shipped templates pass", () => {
   for (const text of BUILTIN) assert.equal(errors(text), "");
   const kuma = checkTemplate(UPTIME_KUMA);
-  assert.deepEqual([kuma.info?.id, kuma.info?.version, kuma.info?.main.port, kuma.info?.minSize], ["uptime-kuma", "1.23.16", 3001, "1gb"]);
+  assert.deepEqual([kuma.info?.id, kuma.info?.version, kuma.info?.main.port, kuma.info?.minSize], ["uptime-kuma", "1.23.17", 3001, "1gb"]);
   assert.deepEqual(kuma.problems, []);
 });
 
 test("an image must be pinned", () => {
   for (const image of ["louislam/uptime-kuma", "louislam/uptime-kuma:latest", "registry.example.com:5000/kuma"]) {
-    assert.match(errors(UPTIME_KUMA.replace("louislam/uptime-kuma:1.23.16", image)), /exact version/, image);
+    assert.match(errors(UPTIME_KUMA.replace("louislam/uptime-kuma:1.23.17", image)), /exact version/, image);
   }
-  assert.equal(errors(UPTIME_KUMA.replace("louislam/uptime-kuma:1.23.16", "louislam/uptime-kuma@sha256:abc123")), "");
+  assert.equal(errors(UPTIME_KUMA.replace("louislam/uptime-kuma:1.23.17", "louislam/uptime-kuma@sha256:abc123")), "");
 });
 
 test("everything that reaches the server is refused, with its line", () => {
@@ -55,7 +55,7 @@ test("everything that reaches the server is refused, with its line", () => {
 });
 
 test("merged keys are checked like any other", () => {
-  assert.match(errors(UPTIME_KUMA.replace("    mem_limit: 768m", "    <<: { privileged: true }")), /whole server/);
+  assert.match(errors(UPTIME_KUMA.replace("    mem_limit: 384m", "    <<: { privileged: true }")), /whole server/);
 });
 
 test("only our variables, services, ports and keys", () => {
@@ -73,7 +73,7 @@ test("only our variables, services, ports and keys", () => {
 });
 
 test("warnings do not block", () => {
-  const r = checkTemplate(UPTIME_KUMA.replace("    mem_limit: 768m\n", "").replace("  health: { path: / }\n", "").replace("  backup: { volumes: [data] }\n", ""));
+  const r = checkTemplate(UPTIME_KUMA.replace("    mem_limit: 384m\n", "").replace("  health: { path: / }\n", "").replace("  backup: { volumes: [data] }\n", ""));
   assert.ok(r.info);
   const all = r.problems.map((p) => p.message).join(" | ");
   for (const want of [/memory limit/, /health check/, /not backed up/, /Nothing is backed up/]) assert.match(all, want);
@@ -83,7 +83,7 @@ test("a docker run command becomes a draft", () => {
   const command = [
     "docker run -d --restart=always --name kuma \\",
     "  -p 8080:3001 -v uptime-kuma:/app/data -v ./certs:/certs -v /var/run/docker.sock:/var/run/docker.sock \\",
-    "  -e \"GREETING=it's \\$5\" -eA=1 --privileged --network host louislam/uptime-kuma:1.23.16",
+    "  -e \"GREETING=it's \\$5\" -eA=1 --privileged --network host louislam/uptime-kuma:1.23.17",
   ].join("\n");
   const { text, ignored } = templateFromCommand(command);
   const r = checkTemplate(text);
@@ -94,4 +94,21 @@ test("a docker run command becomes a draft", () => {
   assert.equal(ignored.length, 4, ignored.join(" | "));
   assert.throws(() => templateFromCommand("docker compose up"), /docker run/);
   assert.throws(() => templateFromCommand("docker run -d"), /no image/);
+});
+
+test("the editor suggests only what fits where the cursor is", () => {
+  const labels = (text: string) => suggest(text).options.map((o) => o.label);
+  assert.deepEqual(labels(""), ["name", "version", "services", "volumes", "x-app"]);
+  assert.ok(labels("services:\n  app:\n    ").includes("image"));
+  assert.ok(!labels("services:\n  app:\n    ").includes("privileged"));
+  assert.ok(labels("x-app:\n  ").includes("minSize"));
+  assert.deepEqual(labels("x-app:\n  license:\n    "), ["name", "commercialHosting", "url"]);
+  assert.ok(labels("x-app:\n  minSize: ").includes("1gb"));
+  assert.ok(labels("services:\n  app:\n    environment:\n      URL: ${").includes("${APP_URL}"));
+  assert.equal(suggest("x-app:\n  mi").length, 2);
+});
+
+test("the variables a template sets are known, so customers cannot override them", () => {
+  assert.ok(templateEnvKeys(N8N).includes("N8N_ENCRYPTION_KEY"));
+  assert.deepEqual(templateEnvKeys(UPTIME_KUMA), []);
 });

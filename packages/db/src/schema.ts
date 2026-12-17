@@ -238,6 +238,8 @@ export const instances = pgTable(
     /** the server option we picked and what it costs us per month (never shown to customers) */
     /** the template it was ordered with; kept when a newer one is published */
     templateVersionId: text("template_version_id"),
+    /** the customer's own variables; emptied when the instance is deleted */
+    env: jsonb("env").$type<{ key: string; value: string; secret: boolean }[]>().notNull().default([]),
     offerId: text("offer_id").notNull(),
     offerCost: integer("offer_cost").notNull(),
     cancelAt: timestamp("cancel_at", { withTimezone: true }),

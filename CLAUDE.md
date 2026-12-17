@@ -10,7 +10,7 @@ Self-serve marketplace: user picks an app + server size, pays, we provision a de
 
 ## Hard rules (product)
 - One VPS per user instance, no exceptions. Any app is added via a template (data, not code); no app is special-cased in platform code.
-- An app can only be enabled when its license allows commercial hosting. **n8n is pending** (needs written approval from n8n); launch without it otherwise.
+- An app can only be enabled when its license allows commercial hosting. **n8n is pending** (needs written approval from n8n). The owner has it on sale during development (2026-12-17) and switches it off before launch unless approved.
 - Dokploy deploys our control plane only, never customer servers.
 - Web data flow: `mocks/` > `api/` (typed promise per endpoint; mock vs real switched in one place) > Zustand stores (data + loading/error) > components. Types come from `@vps/types` (`packages/types`), shared with the API. Components read stores only, never mocks or fetch. Going live must only touch `api/`.
 - Stack: Next.js + Tailwind + shadcn/ui + Motion + Zustand, TypeScript modular-monolith API, Postgres + Redis/BullMQ with outbox, Go agent on each VPS, Stripe, Clerk. Repo: https://github.com/lovedeep5/vps-hosting.git

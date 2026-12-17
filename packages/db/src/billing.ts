@@ -152,7 +152,7 @@ export async function runBilling(db: Db, now = Date.now(), orgId?: string) {
   }
   await db
     .update(instances)
-    .set({ status: "deleted", deletedAt: new Date(now) })
+    .set({ status: "deleted", deletedAt: new Date(now), env: [] })
     .where(and(orgId ? eq(instances.orgId, orgId) : undefined, isNull(instances.deletedAt), eq(instances.status, "stopped"), lte(instances.cancelAt, new Date(now - KEEP_DAYS * DAY))));
   if (failed.length) throw new Error(`billing failed for ${failed.join("; ")}`);
 }

@@ -1,20 +1,24 @@
 "use client";
 
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Plus } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { AppGlyph } from "@/components/apps/app-glyph";
 import { PageTitle, SIZE } from "@/components/console/parts";
 import { StatusTag } from "@/components/dashboard/status";
 import { LoadError } from "@/components/shell/load-error";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { inputClass } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { errText, IDLE, templateActions, toast, useAdminApp, useTemplateCheck } from "@/stores";
 import type { TemplateInfo, TemplateProblem } from "@vps/types";
 import { VERSION } from "./app-detail";
+
+// the editor is only loaded on this screen
+const CodeEditor = dynamic(() => import("./code-editor"), { ssr: false, loading: () => <Skeleton className="h-[560px] w-full" aria-label="Loading" /> });
 
 /**
  * Write or read a template. `appId` missing: a new app. `version` "new": a new draft from the newest version.
@@ -82,7 +86,7 @@ function Editor({ appId, initial, saved }: { appId?: string; initial: string; sa
   const checking = useTemplateCheck((s) => s.status);
   const ask = useTemplateCheck((s) => s.ask);
   const clear = useTemplateCheck((s) => s.clear);
-  const box = useRef<HTMLTextAreaElement>(null);
+  const [line, setLine] = useState<{ n: number } | null>(null);
   const readOnly = !!saved && saved.status !== "draft";
 
   // check what is typed, once typing pauses
@@ -93,14 +97,7 @@ function Editor({ appId, initial, saved }: { appId?: string; initial: string; sa
   }, [text, ask, clear]);
   useEffect(() => clear, [clear]);
 
-  const goTo = (line: number) => {
-    const el = box.current;
-    if (!el) return;
-    const start = text.split("\n").slice(0, line - 1).join("\n").length + (line > 1 ? 1 : 0);
-    el.focus();
-    el.setSelectionRange(start, start + (text.split("\n")[line - 1]?.length ?? 0));
-    el.scrollTop = Math.max(0, (line - 6) * 20);
-  };
+  const goTo = (n: number) => setLine({ n });
 
   const convert = async () => {
     setFailure(null);
@@ -178,20 +175,18 @@ function Editor({ appId, initial, saved }: { appId?: string; initial: string; sa
 
       <div className="grid grid-cols-[minmax(0,1fr)_360px] items-start gap-6 max-[1100px]:grid-cols-1">
         <div className="border border-line">
-          <p className="label border-b border-line px-4 py-3">
-            <label htmlFor="template">Template</label>
-          </p>
-          <textarea
-            id="template"
-            ref={box}
-            value={text}
-            readOnly={readOnly}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={"services:\n  app:\n    image: name:1.2.3\nx-app:\n  id: name"}
-            spellCheck={false}
-            wrap="off"
-            className="block h-[560px] w-full resize-y bg-transparent p-4 font-mono text-[13px] leading-5 outline-none placeholder:text-dim read-only:text-dim focus:bg-raised/40"
-          />
+          <div className="flex flex-wrap items-center justify-between gap-x-4 border-b border-line px-4 py-3">
+            <p className="label">Template</p>
+            <p className="text-xs text-dim">{readOnly ? "Read only" : "Ctrl+Space for suggestions. Esc then Tab leaves the editor."}</p>
+          </div>
+          <CodeEditor value={text} onChange={setText} readOnly={readOnly} problems={problems} line={line} />
+          {readOnly && appId && (
+            <div className="border-t border-line p-4">
+              <Link href={`/admin/catalog/${appId}/new`} className={buttonVariants({ variant: "primary", size: "sm" })}>
+                <Plus strokeWidth={1.6} /> Start a new version
+              </Link>
+            </div>
+          )}
           {!readOnly && (
             <div className="flex flex-wrap items-center gap-4 border-t border-line p-4">
               {/* a new app needs a template that passes; a draft of an existing one may still have problems */}

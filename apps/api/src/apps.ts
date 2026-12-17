@@ -27,8 +27,8 @@ const columns = (f: ReturnType<typeof appFields>) => ({
 });
 
 /**
- * Adds the starting catalog and our own templates where they are missing. Never changes an app that already has its
- * details or a template: the admin area owns them from then on.
+ * Adds the starting catalog and our own templates where they are missing. A template we changed becomes a new published
+ * version while ours is still the one on sale; once staff publish their own, the admin area owns the app.
  */
 export async function seedApps(db: Db) {
   await db.transaction(async (tx) => {
@@ -44,13 +44,17 @@ export async function seedApps(db: Db) {
     for (const text of BUILTIN) {
       const t = checkTemplate(text).info;
       if (!t) throw new Error("A shipped template does not pass the checks.");
-      const [has] = await tx.select({ id: templateVersions.id }).from(templateVersions).where(eq(templateVersions.appId, t.id)).limit(1);
-      if (has) continue;
-      await tx
-        .update(catalogApps)
-        .set({ ...columns(appFields(t)), enabled: t.license.commercialHosting === "yes" })
-        .where(eq(catalogApps.id, t.id));
-      await tx.insert(templateVersions).values({ id: `tpl_${randomUUID()}`, appId: t.id, number: 1, text, status: "published", by: "system" });
+      const versions = await tx.select().from(templateVersions).where(eq(templateVersions.appId, t.id));
+      const live = versions.find((v) => v.status === "published");
+      if (versions.length && !(live?.by === "system" && live.text !== text)) continue;
+      const [app] = await tx.select({ hosting: catalogApps.hosting, enabled: catalogApps.enabled }).from(catalogApps).where(eq(catalogApps.id, t.id));
+      const allowed = t.license.commercialHosting === "yes";
+      // an update keeps what staff chose, unless the license is what kept the app off sale until now
+      const enabled = allowed && (!live || app.hosting !== "yes" || app.enabled);
+      await tx.update(catalogApps).set({ ...columns(appFields(t)), enabled }).where(eq(catalogApps.id, t.id));
+      if (live) await tx.update(templateVersions).set({ status: "retired", updatedAt: new Date() }).where(eq(templateVersions.id, live.id));
+      const number = Math.max(0, ...versions.map((v) => v.number)) + 1;
+      await tx.insert(templateVersions).values({ id: `tpl_${randomUUID()}`, appId: t.id, number, text, status: "published", by: "system" });
     }
   });
 }

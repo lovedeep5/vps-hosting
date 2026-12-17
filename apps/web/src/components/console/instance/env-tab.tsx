@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { IDLE, instanceActions, toast, useEnv } from "@/stores";
+import { IDLE, instanceActions, ORDERS_ONLY, toast, useEnv } from "@/stores";
 import type { EnvVar, Instance } from "@vps/types";
 
 const input = "h-10 w-full min-w-0 border border-line bg-transparent px-3 font-mono text-sm outline-none focus:border-paper disabled:text-dim";
@@ -44,8 +44,8 @@ function Editor({ i, saved }: { i: Instance; saved: EnvVar[] }) {
       <div>
         <h2 className="text-[17px]">Environment variables</h2>
         <p className="mt-1 max-w-[680px] text-sm text-dim">
-          Settings passed to {i.appName}. Saving restarts the app (about 30 seconds offline). Variables marked Managed are set by us and change
-          automatically.
+          Add any variable {i.appName} understands. {ORDERS_ONLY ? "It is applied when your server starts." : "Saving restarts the app (about 30 seconds offline)."} Variables
+          marked Managed are set by us and change automatically.
         </p>
       </div>
 
@@ -79,6 +79,7 @@ function Editor({ i, saved }: { i: Instance; saved: EnvVar[] }) {
                 type={v.secret && !shown[n] ? "password" : "text"}
                 value={v.value}
                 onChange={(e) => set(n, { value: e.target.value })}
+                placeholder={v.secret && saved.some((o) => o.key === v.key && o.secret && !o.value) ? "Saved. Type to replace." : undefined}
                 spellCheck={false}
                 className={input}
               />
@@ -120,7 +121,7 @@ function Editor({ i, saved }: { i: Instance; saved: EnvVar[] }) {
 
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="primary" disabled={!dirty || !!i.activeJob} onClick={() => setConfirm(true)}>
-          Save and restart
+          {ORDERS_ONLY ? "Save" : "Save and restart"}
         </Button>
         <Button variant="ghost" disabled={!dirty} onClick={() => setRows(saved.filter((v) => !v.managed))}>
           Discard changes
@@ -131,14 +132,16 @@ function Editor({ i, saved }: { i: Instance; saved: EnvVar[] }) {
       <ConfirmDialog
         open={confirm}
         onOpenChange={setConfirm}
-        title="Save and restart?"
-        confirmText="Save and restart"
+        title={ORDERS_ONLY ? "Save variables?" : "Save and restart?"}
+        confirmText={ORDERS_ONLY ? "Save" : "Save and restart"}
         onConfirm={async () => {
           await instanceActions.saveEnv(i.id, rows);
-          toast(`Saved. ${i.name} is restarting.`);
+          toast(ORDERS_ONLY ? "Variables saved." : `Saved. ${i.name} is restarting.`);
         }}
       >
-        <p>{i.appName} restarts to pick up the new settings. It is offline for about 30 seconds.</p>
+        <p>
+          {ORDERS_ONLY ? `${i.appName} gets these settings when your server starts.` : `${i.appName} restarts to pick up the new settings. It is offline for about 30 seconds.`}
+        </p>
       </ConfirmDialog>
     </div>
   );

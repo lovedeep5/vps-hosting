@@ -273,7 +273,7 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
     await db.transaction(async (tx) => {
       const [gone] = await tx
         .update(instances)
-        .set({ status: "deleted", deletedAt: new Date() })
+        .set({ status: "deleted", deletedAt: new Date(), env: [] })
         .where(and(eq(instances.id, row.i.id), eq(instances.status, "failed")))
         .returning({ id: instances.id });
       if (!gone) return;
@@ -342,7 +342,7 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
     const done = await db.transaction(async (tx) => {
       const gone = await tx
         .update(instances)
-        .set({ status: "deleted", deletedAt: new Date() })
+        .set({ status: "deleted", deletedAt: new Date(), env: [] })
         .where(and(eq(instances.id, req.params.id), eq(instances.orgId, req.caller.orgId), isNull(instances.deletedAt)))
         .returning({ id: instances.id });
       if (gone.length) {
