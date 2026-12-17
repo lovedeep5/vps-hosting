@@ -397,6 +397,28 @@ export const instanceJobs = pgTable(
     steps: jsonb("steps").$type<{ label: string; state: "pending" | "running" | "done" | "failed" }[]>().notNull(),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
+    /** shown to the customer instead of the usual text, e.g. while setup waits */
+    note: text("note"),
   },
   (t) => [index("instance_jobs_instance_idx").on(t.instanceId)],
+);
+
+/** Real servers at a provider. A row is written before the server is asked for, so none can go untracked. */
+export const servers = pgTable(
+  "servers",
+  {
+    id: text("id").primaryKey(),
+    instanceId: text("instance_id").notNull(),
+    provider: text("provider").notNull(),
+    name: text("name").notNull(),
+    providerId: text("provider_id"),
+    ip: text("ip").notNull().default(""),
+    status: text("status", { enum: ["creating", "active", "deleted"] }).notNull().default("creating"),
+    attempts: integer("attempts").notNull().default(0),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("servers_instance_live_idx").on(t.instanceId).where(sql`${t.status} <> 'deleted'`)],
 );

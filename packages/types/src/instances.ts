@@ -119,6 +119,8 @@ export interface Job {
   startedAt: string;
   finishedAt?: string;
   steps: { label: string; state: StepState }[];
+  /** replaces the usual explanation, e.g. while setup waits */
+  note?: string;
 }
 
 export interface InstanceMetrics {

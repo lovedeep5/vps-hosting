@@ -46,7 +46,7 @@ export function JobProgress({ instance }: { instance: Instance }) {
         <div>
           <p className="label">In progress</p>
           <h2 className="mt-1.5 text-[22px] tracking-[-.02em]">{TITLE[active.kind](instance)}</h2>
-          <p className="mt-1 max-w-[620px] text-sm text-dim">{NOTE[active.kind]}</p>
+          <p className="mt-1 max-w-[620px] text-sm text-dim">{job?.note ?? NOTE[active.kind]}</p>
         </div>
         <span className="font-mono text-sm text-info">{pct}%</span>
       </div>

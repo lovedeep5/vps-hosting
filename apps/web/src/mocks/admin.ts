@@ -1,5 +1,7 @@
 // Mock data for the admin area. Seeded PRNG so lists stay the same on every load. Only api/ may import this.
 import type {
+  ServerOverview,
+  ServerSettings,
   AdminApp,
   AdminInstance,
   AdminInstanceDetail,
@@ -666,4 +668,20 @@ export function logViewAs(now: number, id: string) {
 
 export class NotFoundError extends Error {
   status = 404;
+}
+
+let serverSettings: ServerSettings = { limit: null, paused: false };
+
+export function servers(now: number, empty = false): ServerOverview {
+  const list = empty
+    ? []
+    : getAdminDb(now)
+        .instances.slice(0, 3)
+        .map((i, n) => ({ id: `srv_${n}`, instanceName: i.name, provider: "digitalocean", providerId: String(512340000 + n), ip: i.ipv4, status: "active" as const, createdAt: i.createdAt }));
+  return { ...serverSettings, waiting: serverSettings.paused && !empty ? 1 : 0, servers: list };
+}
+
+export function saveServerSettings(now: number, next: ServerSettings) {
+  serverSettings = { ...next };
+  return servers(now);
 }

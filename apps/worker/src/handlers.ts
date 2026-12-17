@@ -1,15 +1,25 @@
 import type { Job } from "bullmq";
 import type { Db } from "@vps/db";
+import { digitalOcean } from "./digitalocean.ts";
 import { provisionFake } from "./provision.ts";
+import { provisionReal, type Cloud } from "./servers.ts";
 
-export type Handler = (job: Job, ctx: { db: Db }) => Promise<unknown>;
+export type Handler = (job: Job, ctx: { db: Db; cloud: Cloud | null }) => Promise<unknown>;
+
+/** Real servers when PROVISIONER=digitalocean; otherwise setup is simulated. */
+export function cloudFromEnv(): Cloud | null {
+  if (process.env.PROVISIONER !== "digitalocean") return null;
+  const token = process.env.DIGITALOCEAN_TOKEN;
+  if (!token) throw new Error("PROVISIONER=digitalocean needs DIGITALOCEAN_TOKEN.");
+  return digitalOcean(token, process.env.DIGITALOCEAN_SSH_KEY_ID);
+}
 
 /** Job handlers by topic. Handlers must be idempotent: a job can run more than once. */
 export const handlers: Record<string, Handler> = {
   // health probe: proves outbox -> relay -> queue -> worker works end to end
   "system.ping": async (job) => ({ pong: true, at: new Date().toISOString(), echo: job.data }),
-  // an order was paid: set the instance up. The fake provider stands in until real servers arrive in Phase 3.
-  "instance.ordered": async (job, { db }) => provisionFake(db, String(job.data?.instanceId)),
+  // an order was paid: set the instance up
+  "instance.ordered": async (job, { db, cloud }) => (cloud ? provisionReal(db, cloud, String(job.data?.instanceId)) : provisionFake(db, String(job.data?.instanceId))),
   // always fails, to exercise retries and the dead-letter queue
   "system.fail": async () => {
     throw new Error("system.fail always fails");

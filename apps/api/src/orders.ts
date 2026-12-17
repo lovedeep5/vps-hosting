@@ -402,6 +402,7 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
       startedAt: j.startedAt.toISOString(),
       finishedAt: j.finishedAt?.toISOString(),
       steps: j.steps,
+      note: j.note ?? undefined,
     } satisfies Job;
   });
 

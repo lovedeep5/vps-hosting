@@ -1,8 +1,9 @@
 import { Queue, Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
 import { connect, DEAD_LETTER_QUEUE, JOB_QUEUE, jobRuns, runBilling, WORKER_HEARTBEAT_KEY, env } from "@vps/db";
-import { handlers } from "./handlers.ts";
+import { cloudFromEnv, handlers } from "./handlers.ts";
 import { relayOnce } from "./relay.ts";
+import { reconcile } from "./servers.ts";
 
 export type WorkerOptions = {
   databaseUrl?: string;
@@ -21,6 +22,7 @@ export async function startWorker(opts: WorkerOptions = {}) {
   const redisUrl = opts.redisUrl ?? env("REDIS_URL");
   const prefix = opts.prefix ?? "bull";
   const { sql, db } = connect(opts.databaseUrl, 5);
+  const cloud = cloudFromEnv();
   const redis = () => new Redis(redisUrl, { maxRetriesPerRequest: null });
   const conn = redis();
   const workerConn = redis();
@@ -41,7 +43,7 @@ export async function startWorker(opts: WorkerOptions = {}) {
     async (job) => {
       const handler = handlers[job.name];
       if (!handler) throw new Error(`No handler for ${job.name}`);
-      return handler(job, { db });
+      return handler(job, { db, cloud });
     },
     { connection: workerConn, prefix, concurrency: 5 },
   );
@@ -91,7 +93,15 @@ export async function startWorker(opts: WorkerOptions = {}) {
   };
   const billingEvery = opts.billingEveryMs ?? 60_000;
   const billingTimer = billingEvery ? setInterval(bill, billingEvery) : undefined;
-  log("started");
+  // real servers: remove the ones no longer needed, and move waiting or interrupted setups on
+  let tidying: Promise<void> | null = null;
+  const tidy = () => {
+    tidying ??= reconcile(db, cloud!, { log })
+      .catch((e) => log(`servers error: ${e instanceof Error ? e.message : e}`))
+      .finally(() => (tidying = null));
+  };
+  const tidyTimer = cloud ? setInterval(tidy, 10_000) : undefined;
+  log(cloud ? "started, creating real servers" : "started");
 
   return {
     queue,
@@ -100,7 +110,9 @@ export async function startWorker(opts: WorkerOptions = {}) {
       stopped = true;
       clearInterval(heartbeat);
       clearInterval(billingTimer);
+      clearInterval(tidyTimer);
       await billing;
+      await tidying;
       await relayLoop;
       await worker.close();
       await queue.close();

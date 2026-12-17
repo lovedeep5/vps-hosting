@@ -1,6 +1,6 @@
 # Phase 3: real servers
 
-Status: **waiting for sign-off.** Nothing here is built.
+Status: approved 2026-12-18. **3.1 is built**; 3.2-3.6 are not.
 
 Goal: a paid order becomes a real DigitalOcean server running the app at its own https address. No money is taken (test checkout stays).
 

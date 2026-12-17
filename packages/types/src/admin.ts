@@ -212,3 +212,25 @@ export interface AdminStats {
   byApp: { name: string; count: number }[];
   byRegion: { name: string; count: number }[];
 }
+
+export interface ServerSettings {
+  /** most servers we will run at once; null = no limit */
+  limit: number | null;
+  /** no new servers; orders wait */
+  paused: boolean;
+}
+
+export interface ServerOverview extends ServerSettings {
+  /** orders waiting because of the limit or the pause */
+  waiting: number;
+  servers: {
+    id: string;
+    instanceName: string;
+    provider: string;
+    providerId?: string;
+    ip: string;
+    status: "creating" | "active";
+    error?: string;
+    createdAt: string;
+  }[];
+}

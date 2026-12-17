@@ -64,6 +64,13 @@
       "when": 1797530979353,
       "tag": "0008_hard_nighthawk",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797533147670,
+      "tag": "0009_nervous_scarlet_witch",
+      "breakpoints": true
     }
   ]
 }

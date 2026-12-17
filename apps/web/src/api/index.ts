@@ -13,6 +13,8 @@ import * as tpl from "@/mocks/templates";
 import { checkTemplate, templateFromCommand } from "@vps/templates";
 import { SIZE_ORDER } from "@/lib/format";
 import type {
+  ServerOverview,
+  ServerSettings,
   AdminApp,
   AdminAppDetail,
   TemplateCheck,
@@ -485,6 +487,9 @@ export const adminApi = {
   job: (id: string): Promise<AdminJobDetail> => (USE_MOCKS ? mock(({ now }) => admin.jobDetail(now, id)) : http(`/admin/jobs/${enc(id)}`)),
   audit: (): Promise<AuditEntry[]> =>
     USE_MOCKS ? mock(({ scenario, now }) => (scenario === "empty" ? [] : admin.getAdminDb(now).audit)) : http("/admin/audit"),
+  servers: (): Promise<ServerOverview> => (MOCK_LIVE ? mock(({ scenario, now }) => admin.servers(now, scenario === "empty")) : http("/admin/servers")),
+  saveServerSettings: (s: ServerSettings): Promise<ServerOverview> =>
+    MOCK_LIVE ? mock(({ now }) => admin.saveServerSettings(now, s)) : http("/admin/servers/settings", { method: "PUT", body: JSON.stringify(s) }),
   providers: (): Promise<Provider[]> => (USE_MOCKS ? mock(({ now }) => admin.getAdminDb(now).providers) : http("/admin/providers")),
   setRegionEnabled: (providerId: string, code: string, enabled: boolean): Promise<Provider[]> =>
     USE_MOCKS

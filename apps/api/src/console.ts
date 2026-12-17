@@ -9,6 +9,7 @@ import { catalogRoutes } from "./catalog.ts";
 import { envRoutes } from "./env.ts";
 import { ordersRoutes } from "./orders.ts";
 import { salesRoutes } from "./sales.ts";
+import { serverRoutes } from "./servers.ts";
 
 const HOUR = 3_600_000;
 export const NOTIFICATION_DEFAULTS: NotificationPrefs = { instanceDown: true, updateAvailable: true, backupFailed: true, billing: true, product: false };
@@ -30,6 +31,7 @@ export function consoleRoutes(app: FastifyInstance, db: Db, auth: AuthOptions) {
 
     const baseDomain = process.env.BASE_DOMAIN ?? "yourbrand.com";
     salesRoutes(api, db);
+    serverRoutes(api, db);
     ordersRoutes(api, db, baseDomain);
     envRoutes(api, db, baseDomain);
 

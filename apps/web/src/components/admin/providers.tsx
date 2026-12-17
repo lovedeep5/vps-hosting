@@ -13,6 +13,7 @@ import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { errText, toast, useProviders } from "@/stores";
 import type { Provider } from "@vps/types";
+import { ServersPanel } from "./servers-panel";
 import { td, th } from "./ui";
 
 const STATUS: Record<Provider["status"], [Tone, string]> = { live: ["ok", "Live"], paused: ["warn", "Paused"], planned: ["info", "Planned"] };
@@ -41,12 +42,18 @@ export function AdminProviders() {
     return (
       <>
         {title}
+        <div className="mb-6">
+          <ServersPanel />
+        </div>
         <LoadError what="providers" message={error} retry={load} />
       </>
     );
   return (
     <>
       {title}
+      <div className="mb-6">
+        <ServersPanel />
+      </div>
       {!list ? (
         <Skeleton className="h-96 w-full" />
       ) : (

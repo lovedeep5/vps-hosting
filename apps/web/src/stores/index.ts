@@ -20,6 +20,8 @@ import {
   usageApi,
 } from "@/api";
 import type {
+  ServerOverview,
+  ServerSettings,
   AdminApp,
   AdminAppDetail,
   TemplateCheck,
@@ -463,6 +465,9 @@ export const useAdminUser = createKeyedResource<AdminUserDetail>(adminApi.user);
 export const useAdminInstance = createKeyedResource<AdminInstanceDetail>(adminApi.instance);
 export const useAdminJob = createKeyedResource<AdminJobDetail>(adminApi.job);
 export const useAudit = createResource<AuditEntry[]>(adminApi.audit);
+export const useServers = createResource<ServerOverview, { save: (s: ServerSettings) => Promise<void> }>(adminApi.servers, (set) => ({
+  save: async (s) => set({ data: await adminApi.saveServerSettings(s) }),
+}));
 export const useProviders = createResource<
   Provider[],
   { setRegion: (providerId: string, code: string, on: boolean) => Promise<void>; setPaused: (providerId: string, paused: boolean) => Promise<void> }
