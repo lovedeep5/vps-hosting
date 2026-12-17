@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -46,6 +47,9 @@ type agent struct {
 	applyError                          string
 	failedRevision                      string
 	failedAt                            time.Time
+	// an install can take minutes, so it runs on the side and we keep checking in
+	installing chan applyResult
+	wake       chan struct{}
 	// swapped out in tests
 	compose func(ctx context.Context, dir string) error
 	stats   func() Stats
@@ -58,6 +62,7 @@ func newAgent(api, registration, stateDir, appDir string) *agent {
 		stateDir:     stateDir,
 		appDir:       appDir,
 		client:       &http.Client{Timeout: 30 * time.Second},
+		wake:         make(chan struct{}, 1),
 		compose:      composeUp,
 		stats:        readStats,
 	}
@@ -70,6 +75,7 @@ func (a *agent) step(ctx context.Context) (time.Duration, error) {
 			return retryWait, fmt.Errorf("register: %w", err)
 		}
 	}
+	a.collect()
 	applied := a.read("applied")
 	var reply heartbeatReply
 	err := a.post(ctx, "/agent/heartbeat", a.token, report{Version: version, Stats: a.stats(), AppliedRevision: applied, ApplyError: a.applyError}, &reply)
@@ -81,15 +87,36 @@ func (a *agent) step(ctx context.Context) (time.Duration, error) {
 		wait = time.Duration(reply.IntervalSeconds) * time.Second
 	}
 	d := reply.Desired
-	if d == nil || d.Revision == applied || (d.Revision == a.failedRevision && time.Since(a.failedAt) < retryApplyAfter) {
+	if a.installing != nil || d == nil || d.Revision == applied || (d.Revision == a.failedRevision && time.Since(a.failedAt) < retryApplyAfter) {
 		return wait, nil
 	}
-	if err := a.apply(ctx, *d); err != nil {
-		a.applyError, a.failedRevision, a.failedAt = err.Error(), d.Revision, time.Now()
-		return wait, fmt.Errorf("apply %s: %w", d.Revision, err)
+	done := make(chan applyResult, 1)
+	a.installing = done
+	go func(d Desired) {
+		done <- applyResult{d.Revision, a.apply(ctx, d)}
+		a.wake <- struct{}{}
+	}(*d)
+	return wait, nil
+}
+
+type applyResult struct {
+	revision string
+	err      error
+}
+
+// collect notes how an install that has finished went.
+func (a *agent) collect() {
+	select {
+	case r := <-a.installing: // a nil channel is never ready
+		a.installing = nil
+		if r.err != nil {
+			a.applyError, a.failedRevision, a.failedAt = r.err.Error(), r.revision, time.Now()
+			log.Printf("apply %s: %v", r.revision, r.err)
+		} else {
+			a.applyError, a.failedRevision = "", ""
+		}
+	default:
 	}
-	a.applyError, a.failedRevision = "", ""
-	return time.Second, nil // report the good news straight away
 }
 
 func (a *agent) register(ctx context.Context) error {
@@ -121,7 +148,7 @@ func (a *agent) apply(ctx context.Context, d Desired) error {
 	if err := os.WriteFile(filepath.Join(a.appDir, "compose.yaml"), []byte(d.Compose), 0o600); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	if err := a.compose(ctx, a.appDir); err != nil {
 		return err

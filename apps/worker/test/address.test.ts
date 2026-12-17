@@ -1,7 +1,8 @@
 // Names and https for real servers, against pretend providers. Needs Postgres.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { connect, eq, inArray, instanceJobs, instances, runMigrations, servers } from "@vps/db";
+import { catalogApps, connect, eq, inArray, instanceJobs, instances, runMigrations, servers, templateVersions, unseal } from "@vps/db";
+import { N8N } from "@vps/templates";
 import { cloudflare, type Dns } from "../src/cloudflare.ts";
 import { reconcile, type Cloud } from "../src/servers.ts";
 
@@ -9,6 +10,10 @@ const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://vps:vps@localhost:5
 const { sql, db } = connect(DATABASE_URL, 3);
 const run = `${process.pid}${Date.now()}`;
 const made: string[] = [];
+const KEY = "test-secrets-key-of-at-least-32-characters";
+process.env.SECRETS_KEY = KEY;
+const appId = `app_addr_${run}`;
+const versionId = `tpl_addr_${run}`;
 
 const gone: string[] = [];
 const cloud: Cloud = { find: async () => null, create: async () => "d", ip: async () => "203.0.113.9", destroy: async (id) => void gone.push(id) };
@@ -30,7 +35,7 @@ function pretendDns() {
 async function order(name: string) {
   const id = `ins_addr_${run}_${made.length}`;
   made.push(id);
-  await db.insert(instances).values({ id, orgId: `org_addr_${run}`, createdBy: "u", name, appId: "uptime-kuma", tier: "standard", size: "1gb", region: "us", months: 1, offerId: "x", offerCost: 300, status: "deploying" });
+  await db.insert(instances).values({ id, orgId: `org_addr_${run}`, createdBy: "u", name, appId, templateVersionId: versionId, timeZone: "Asia/Kolkata", env: [{ key: "MY_VAR", value: "pa$word", secret: true }], tier: "standard", size: "1gb", region: "us", months: 1, offerId: "x", offerCost: 300, status: "deploying" });
   const steps = ["Paid", "Server", "Agent", "App", "Certificate", "Health"].map((label, n) => ({ label, state: n < 3 ? ("done" as const) : n === 3 ? ("running" as const) : ("pending" as const) }));
   await db.insert(instanceJobs).values({ id: `job_${id}`, instanceId: id, kind: "provision", steps });
   await db.insert(servers).values({ id: `srv_${id}`, instanceId: id, provider: "digitalocean", name: `vh-${id}`, providerId: `d-${name}`, ip: "203.0.113.9", status: "active", lastSeenAt: new Date() });
@@ -44,59 +49,93 @@ const look = async (id: string) => ({
 const states = async (id: string) => (await look(id)).j.steps.slice(3).map((s) => s.state);
 const drop = (id: string) => db.update(instances).set({ status: "deleted", deletedAt: new Date() }).where(eq(instances.id, id));
 
-before(() => runMigrations(DATABASE_URL));
+before(async () => {
+  await runMigrations(DATABASE_URL);
+  await db.insert(catalogApps).values({ id: appId, name: "Test", version: "1", minSize: "1gb", enabled: false });
+  await db.insert(templateVersions).values({ id: versionId, appId, number: 1, text: N8N, by: "system" });
+});
 after(async () => {
   await db.delete(servers).where(inArray(servers.instanceId, made));
   await db.delete(instanceJobs).where(inArray(instanceJobs.instanceId, made));
   await db.delete(instances).where(inArray(instances.id, made));
+  await db.delete(templateVersions).where(eq(templateVersions.id, versionId));
+  await db.delete(catalogApps).where(eq(catalogApps.id, appId));
   await sql.end();
 });
 
-test("a server gets its name, then the certificate is waited for, and deleting removes the name", async () => {
+const told = async (id: string) => {
+  const { s: server } = await look(id);
+  return { revision: server.desired!.revision, compose: unseal(server.desired!.compose, KEY) };
+};
+const applied = async (id: string) => db.update(servers).set({ appliedRevision: (await told(id)).revision }).where(eq(servers.instanceId, id));
+
+test("a server gets its name and its app, is running once healthy, and follows variable changes", async () => {
   const { dns, records } = pretendDns();
   const name = `n${run.slice(-10)}`;
   const id = await order(name);
-  let up = false;
-  const opts = { dns, only: [id], reach: async () => up };
+  let status: number | null = null;
+  const asked: string[] = [];
+  const opts = { dns, only: [id], reach: async (url: string) => (asked.push(url), status) };
 
   await reconcile(db, cloud, opts);
   const host = `${name}.apps.example.com`;
   const a = await look(id);
   assert.deepEqual([a.s.hostname, records.get(a.s.dnsRecordId!)], [host, { name: host, ip: "203.0.113.9" }]);
-  assert.ok(a.s.desired?.compose.includes(host), "the agent is told to serve that name");
+  assert.ok(!a.s.desired!.compose.includes(host) && !a.i.secrets!.includes("postgres"), "stored sealed");
+
+  const { compose, revision } = await told(id);
+  const file = JSON.parse(compose);
+  const app = file.services.app.environment;
+  assert.deepEqual(Object.keys(file.services).sort(), ["app", "vps-caddy", "vps-postgres"]);
+  assert.deepEqual([app.WEBHOOK_URL, app.GENERIC_TIMEZONE, app.TZ, app.MY_VAR], [`https://${host}`, "Asia/Kolkata", "Asia/Kolkata", "pa$$word"]);
+  assert.ok(app.N8N_ENCRYPTION_KEY.length > 20 && app.DB_POSTGRESDB_PASSWORD === file.services["vps-postgres"].environment.POSTGRES_PASSWORD);
+  assert.deepEqual(file.services["vps-caddy"].command.slice(2), ["--from", host, "--to", "app:5678"]);
 
   await reconcile(db, cloud, opts);
-  assert.deepEqual(await states(id), ["running", "pending", "pending"], "not until the agent has applied it");
-  await db.update(servers).set({ appliedRevision: a.s.desired!.revision }).where(eq(servers.instanceId, id));
+  assert.equal((await told(id)).revision, revision, "passwords are generated once");
+  assert.equal(asked.length, 0, "not until the agent has applied it");
+  await applied(id);
   await reconcile(db, cloud, opts);
-  assert.deepEqual(await states(id), ["done", "running", "pending"]);
-  up = true;
+  assert.deepEqual([asked[0], await states(id)], [`https://${host}/healthz/readiness`, ["done", "running", "pending"]]);
+  status = 502;
   await reconcile(db, cloud, opts);
   assert.deepEqual(await states(id), ["done", "done", "running"]);
+  status = 200;
+  await reconcile(db, cloud, opts);
+  const b = await look(id);
+  assert.deepEqual([b.j.status, b.i.status, b.i.health], ["done", "running", "healthy"]);
+
+  await db.update(instances).set({ env: [] }).where(eq(instances.id, id));
+  await reconcile(db, cloud, opts);
+  const next = await told(id);
+  assert.notEqual(next.revision, revision);
+  assert.equal(JSON.parse(next.compose).services.app.environment.N8N_ENCRYPTION_KEY, app.N8N_ENCRYPTION_KEY);
 
   await drop(id);
   await reconcile(db, cloud, opts);
   assert.deepEqual([records.size, (await look(id)).s.status], [0, "deleted"]);
 });
 
-test("an address that never answers fails the order and leaves nothing behind", async () => {
+test("an app that never becomes healthy fails the order and leaves nothing behind", async () => {
   const { dns, records } = pretendDns();
   const id = await order(`q${run.slice(-10)}`);
-  const opts = { dns, only: [id], reach: async () => false };
+  const opts = { dns, only: [id], reach: async () => 502 };
+  await reconcile(db, cloud, opts);
+  await applied(id);
   await reconcile(db, cloud, opts);
   await reconcile(db, cloud, { ...opts, now: () => Date.now() + 25 * 60_000 });
   assert.equal((await look(id)).i.status, "deploying", "still within the time allowed");
   await reconcile(db, cloud, { ...opts, now: () => Date.now() + 40 * 60_000 });
   const a = await look(id);
   assert.deepEqual([a.i.status, a.s.status, records.size], ["failed", "deleted", 0]);
-  assert.match(a.s.error ?? "", /never answered/);
+  assert.match(a.s.error ?? "", /never became healthy/);
 });
 
 test("removing an old server leaves a name that a newer one has taken", async () => {
   const { dns, records } = pretendDns();
   const name = `s${run.slice(-10)}`;
   const old = await order(name);
-  await reconcile(db, cloud, { dns, only: [old], reach: async () => false });
+  await reconcile(db, cloud, { dns, only: [old], reach: async () => null });
   await drop(old);
   const fresh = await order(name);
   // the new one got the name before the old server was cleared away

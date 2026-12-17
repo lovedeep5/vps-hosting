@@ -3,7 +3,7 @@ import { Redis } from "ioredis";
 import { connect, DEAD_LETTER_QUEUE, JOB_QUEUE, jobRuns, runBilling, WORKER_HEARTBEAT_KEY, env } from "@vps/db";
 import { cloudFromEnv, dnsFromEnv, handlers } from "./handlers.ts";
 import { relayOnce } from "./relay.ts";
-import { reconcile } from "./servers.ts";
+import { reconcile, startingLimit } from "./servers.ts";
 
 export type WorkerOptions = {
   databaseUrl?: string;
@@ -24,6 +24,9 @@ export async function startWorker(opts: WorkerOptions = {}) {
   const { sql, db } = connect(opts.databaseUrl, 5);
   const cloud = cloudFromEnv();
   const dns = cloud ? dnsFromEnv() : undefined;
+  // before any order is picked up
+  const limit = Number(process.env.SERVER_LIMIT ?? "");
+  if (cloud && process.env.SERVER_LIMIT && Number.isInteger(limit) && limit >= 0) await startingLimit(db, limit);
   const redis = () => new Redis(redisUrl, { maxRetriesPerRequest: null });
   const conn = redis();
   const workerConn = redis();

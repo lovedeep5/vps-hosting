@@ -106,7 +106,8 @@ export const instancesApi = {
 
   /** Orders a new instance: pay at the checkout page, or done at once when a card is on file or nothing is due. */
   create: async (input: CreateInstanceInput): Promise<CreateInstanceResult> => {
-    if (!MOCK_LIVE) return http("/instances", { method: "POST", body: JSON.stringify(input) });
+    // the server runs on the customer's clock
+    if (!MOCK_LIVE) return http("/instances", { method: "POST", body: JSON.stringify({ ...input, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
     const options = await orderChoices();
     return mock(({ now }) => sales.placeOrder(now, input, options));
   },

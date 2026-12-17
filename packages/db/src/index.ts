@@ -44,3 +44,4 @@ export async function enqueue(tx: Pick<Db, "insert">, topic: string, payload: Re
   const [row] = await tx.insert(schema.outbox).values({ topic, payload }).returning({ id: schema.outbox.id });
   return row.id;
 }
+export { seal, unseal } from "./secrets.ts";

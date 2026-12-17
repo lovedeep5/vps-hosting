@@ -4,13 +4,14 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { connect, eq, instanceJobs, instances, runMigrations, servers } from "@vps/db";
+import { connect, eq, instanceJobs, instances, runMigrations, seal, servers } from "@vps/db";
 import { agentView } from "../src/agent.ts";
 import { buildServer } from "../src/server.ts";
 
 const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://vps:vps@localhost:55432/vps";
 const REDIS_URL = process.env.REDIS_URL ?? "redis://localhost:56379";
 const run = `${process.pid}${Date.now()}`;
+process.env.SECRETS_KEY = "test-secrets-key-of-at-least-32-characters";
 const id = `ins_agent_${run}`;
 const dir = mkdtempSync(join(tmpdir(), "agent-"));
 const binary = join(dir, "vps-agent");
@@ -71,7 +72,7 @@ test("a one-time token becomes the agent's own; the first check-in moves the ord
   assert.equal((await post("/agent/register", { token: `once-${run}` })).status, 401, "used up");
 
   const desired = { revision: "r1", compose: "services: {}\n" };
-  await db.update(servers).set({ desired }).where(eq(servers.instanceId, id));
+  await db.update(servers).set({ desired: { revision: "r1", compose: seal(desired.compose, process.env.SECRETS_KEY) } }).where(eq(servers.instanceId, id));
   assert.deepEqual((await post("/agent/heartbeat", { stats, appliedRevision: "r0", applyError: "boom" }, token)).body.desired, desired);
   assert.equal((await look()).s.agentError, "boom");
 

@@ -242,6 +242,10 @@ export const instances = pgTable(
     env: jsonb("env").$type<{ key: string; value: string; secret: boolean }[]>().notNull().default([]),
     offerId: text("offer_id").notNull(),
     offerCost: integer("offer_cost").notNull(),
+    /** where the customer is; the server and app run on this clock */
+    timeZone: text("time_zone").notNull().default("UTC"),
+    /** passwords and keys generated for this app, sealed with SECRETS_KEY */
+    secrets: text("secrets"),
     cancelAt: timestamp("cancel_at", { withTimezone: true }),
     suspendedReason: text("suspended_reason", { enum: ["payment", "abuse"] }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

@@ -14,7 +14,7 @@ x-app:
   name: Uptime Kuma
   category: Monitoring
   tagline: Watch your sites and get told when they go down.
-  description: Checks websites, ports and DNS records on a schedule, alerts you and publishes status pages.
+  description: Checks websites, ports and DNS records on a schedule, alerts you and publishes status pages. For email, use port 2525 or an email service's API.
   features:
     - HTTP, TCP, ping and DNS checks
     - Alerts by email, Slack, Telegram and more
@@ -43,6 +43,8 @@ export const N8N = `services:
       DB_POSTGRESDB_PASSWORD: \${POSTGRES_PASSWORD}
       N8N_ENCRYPTION_KEY: \${SECRET:encryption_key}
       WEBHOOK_URL: \${APP_URL}
+      N8N_EDITOR_BASE_URL: \${APP_URL}
+      GENERIC_TIMEZONE: \${TIMEZONE}
       N8N_PROXY_HOPS: "1"
     volumes:
       - data:/home/node/.n8n
@@ -54,7 +56,7 @@ x-app:
   name: n8n
   category: Automation
   tagline: Connect your tools and automate the work between them.
-  description: A visual workflow builder with hundreds of integrations, running on its own Postgres database.
+  description: A visual workflow builder with hundreds of integrations, running on its own Postgres database. For email, use port 2525 or an email service's API.
   features:
     - Visual workflow editor
     - Webhooks and schedules
@@ -67,7 +69,7 @@ x-app:
     commercialHosting: "yes"
     url: https://docs.n8n.io/sustainable-use-license/
   main: { service: app, port: 5678 }
-  health: { path: /healthz }
+  health: { path: /healthz/readiness }
   minSize: 1gb
   addons: [postgres]
   backup: { volumes: [data], databases: [postgres] }

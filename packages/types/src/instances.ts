@@ -73,6 +73,8 @@ export interface CreateInstanceInput {
   months: Months;
   /** promo code typed on the order form */
   coupon?: string;
+  /** the customer's time zone, e.g. "Asia/Kolkata"; the server runs on it */
+  timeZone?: string;
 }
 
 export interface Instance {

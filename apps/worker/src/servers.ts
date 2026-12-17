@@ -35,10 +35,10 @@ const RETRY_AFTER_MS = 2 * 60_000;
 const IN_FLIGHT_MS = 15 * 60_000;
 /** A new server whose agent has not checked in by now never will. */
 const CHECK_IN_MS = 15 * 60_000;
-/** Nor will an address that still has no certificate after this long. */
-const HTTPS_MS = 30 * 60_000;
-/** The certificate step of a provision job. */
-const CERT_STEP = 4;
+/** Nor will an app that is still not healthy this long after getting its name. */
+const READY_MS = 30 * 60_000;
+/** The certificate and health steps of a provision job. */
+const [CERT_STEP, HEALTH_STEP] = [4, 5];
 export const serverName = (instanceId: string) => `vh-${instanceId.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
 export interface Options {
@@ -129,7 +129,7 @@ export async function provisionReal(db: Db, cloud: Cloud, instanceId: string, op
 }
 
 /**
- * Fails orders whose new server never checked in, or whose address never answered; the loop below then removes the
+ * Fails orders whose new server never checked in, or whose app never became healthy; the loop below then removes the
  * server. The clock starts when the server got its IP, and again when it got its name.
  */
 async function failStuck(db: Db, opts: Options & AddressOptions) {
@@ -143,14 +143,16 @@ async function failStuck(db: Db, opts: Options & AddressOptions) {
   for (const { s, job } of open) {
     const why = !s.lastSeenAt
       ? "The agent never checked in."
-      : opts.dns && job.steps[CERT_STEP]?.state !== "done" && s.updatedAt.getTime() < now - HTTPS_MS
-        ? "The address never answered over https."
+      : opts.dns && job.steps[HEALTH_STEP]?.state !== "done" && s.updatedAt.getTime() < now - READY_MS
+        ? job.steps[CERT_STEP]?.state === "done"
+          ? "The app never became healthy."
+          : "The address never answered over https."
         : null;
     if (!why) continue;
     const steps = job.steps.map((x) => (x.state === "running" ? { ...x, state: "failed" as const } : x));
     await db.transaction(async (tx) => {
       // the first reason is the useful one, so an earlier error is kept
-      await tx.update(servers).set({ error: s.error ? `${why} ${s.error}` : why }).where(eq(servers.id, s.id));
+      await tx.update(servers).set({ error: [why, s.error ?? s.agentError].filter(Boolean).join(" ") }).where(eq(servers.id, s.id));
       await tx.update(instanceJobs).set({ steps, status: "failed", note: null, finishedAt: new Date() }).where(eq(instanceJobs.id, job.id));
       await tx.update(instances).set({ status: "failed" }).where(eq(instances.id, s.instanceId));
     });
@@ -196,6 +198,19 @@ export async function reconcile(db: Db, cloud: Cloud, opts: Options & AddressOpt
     .orderBy(instanceJobs.startedAt);
   for (const { id } of open) await provisionReal(db, cloud, id, opts);
   await address(db, opts);
+}
+
+/**
+ * The limit a deployment starts with (SERVER_LIMIT), applied once. After that the admin area owns the setting.
+ */
+export async function startingLimit(db: Db, limit: number) {
+  await db.transaction(async (tx) => {
+    const [first] = await tx.insert(settings).values({ key: "servers.starting-limit", value: { limit } }).onConflictDoNothing().returning();
+    if (!first) return;
+    const [conf] = await tx.select().from(settings).where(eq(settings.key, "servers"));
+    const value = { paused: conf?.value.paused ?? 0, limit };
+    await tx.insert(settings).values({ key: "servers", value }).onConflictDoUpdate({ target: settings.key, set: { value } });
+  });
 }
 
 async function removeName(db: Db, dns: Dns | undefined, serverId: string, hostname: string | null, recordId: string) {

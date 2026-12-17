@@ -20,6 +20,7 @@ export function cloudFromEnv(): Cloud | null {
 export function dnsFromEnv(): Dns {
   const { CLOUDFLARE_TOKEN, BASE_DOMAIN } = process.env;
   if (!CLOUDFLARE_TOKEN || !BASE_DOMAIN) throw new Error("PROVISIONER=digitalocean needs CLOUDFLARE_TOKEN and BASE_DOMAIN.");
+  if ((process.env.SECRETS_KEY?.length ?? 0) < 32) throw new Error("PROVISIONER=digitalocean needs SECRETS_KEY, at least 32 characters.");
   return cloudflare(CLOUDFLARE_TOKEN, BASE_DOMAIN);
 }
 

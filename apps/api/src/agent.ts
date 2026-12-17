@@ -4,7 +4,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { and, eq, instanceJobs, instances, isNull, ne, servers, type Db } from "@vps/db";
+import { and, eq, instanceJobs, instances, isNull, ne, servers, unseal, type Db } from "@vps/db";
 import type { ServerOverview } from "@vps/types";
 
 const INTERVAL_SECONDS = 20;
@@ -38,7 +38,7 @@ async function moveOn(db: Db, instanceId: string) {
   await db.update(instances).set({ status: "deploying" }).where(and(eq(instances.id, instanceId), isNull(instances.deletedAt)));
 }
 
-export function agentRoutes(app: FastifyInstance, db: Db, binary?: string) {
+export function agentRoutes(app: FastifyInstance, db: Db, binary?: string, secretsKey = process.env.SECRETS_KEY) {
   app.get("/agent/binary", (_req, reply) => {
     if (!binary || !existsSync(binary)) return reply.code(404).send({ error: "This API was built without the agent." });
     return reply.type("application/octet-stream").send(createReadStream(binary));
@@ -83,6 +83,8 @@ export function agentRoutes(app: FastifyInstance, db: Db, binary?: string) {
       })
       .where(eq(servers.id, server.id));
     await moveOn(db, server.instanceId);
-    return { intervalSeconds: INTERVAL_SECONDS, desired: server.desired ?? null };
+    // stored sealed: it holds the app's passwords
+    const desired = server.desired ? { revision: server.desired.revision, compose: unseal(server.desired.compose, secretsKey) } : null;
+    return { intervalSeconds: INTERVAL_SECONDS, desired };
   });
 }

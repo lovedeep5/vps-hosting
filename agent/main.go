@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const version = "0.1.0"
+const version = "0.2.0"
 
 func env(name, fallback string) string {
 	if v := os.Getenv(name); v != "" {
@@ -36,6 +36,7 @@ func main() {
 		select {
 		case <-ctx.Done():
 			return
+		case <-a.wake: // an install finished: say so straight away
 		case <-time.After(wait):
 		}
 	}

@@ -85,6 +85,13 @@
       "when": 1797535875194,
       "tag": "0011_white_rattler",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797537492651,
+      "tag": "0012_daffy_sue_storm",
+      "breakpoints": true
     }
   ]
 }

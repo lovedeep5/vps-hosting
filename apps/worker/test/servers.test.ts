@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { connect, eq, inArray, instanceJobs, instances, plans, runMigrations, servers, settings } from "@vps/db";
 import { pickSize } from "../src/digitalocean.ts";
-import { NoCapacity, provisionReal, reconcile, serverName, type Cloud, type ServerSpec } from "../src/servers.ts";
+import { NoCapacity, provisionReal, reconcile, serverName, startingLimit, type Cloud, type ServerSpec } from "../src/servers.ts";
 
 const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://vps:vps@localhost:55432/vps";
 const { sql, db } = connect(DATABASE_URL, 3);
@@ -145,6 +145,19 @@ test("a server whose agent never checks in fails the order and is removed", asyn
   const a = await look(quiet);
   assert.deepEqual([a.i.status, a.j.status, a.j.steps[2].state, a.s.status, a.s.error], ["failed", "failed", "failed", "deleted", "The agent never checked in."]);
   assert.deepEqual([(await look(heard)).s.status, state.destroyed.length], ["active", 1]);
+});
+
+test("the starting limit is set once, and never over what staff chose later", async () => {
+  await db.delete(settings).where(eq(settings.key, "servers.starting-limit"));
+  await limit({ paused: 1 });
+  const read = async () => (await db.select().from(settings).where(eq(settings.key, "servers")))[0].value;
+  await startingLimit(db, 3);
+  assert.deepEqual(await read(), { paused: 1, limit: 3 });
+  await limit({ paused: 0, limit: 10 });
+  await startingLimit(db, 3);
+  assert.deepEqual(await read(), { paused: 0, limit: 10 });
+  await db.delete(settings).where(eq(settings.key, "servers.starting-limit"));
+  await limit({ paused: 0 });
 });
 
 test("the size bought is the cheapest that keeps the plan's promise", () => {

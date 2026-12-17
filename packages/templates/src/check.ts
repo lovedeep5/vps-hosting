@@ -77,6 +77,10 @@ export function checkTemplate(text: string): TemplateCheck {
   if (!Object.keys(services).length) error(["services"], "Add at least one service.");
 
   const volumes: Obj = isObj(root.volumes) ? root.volumes : {};
+  // what we add beside the app (web front, database) is named vps-...
+  for (const [part, list] of [["services", services], ["volumes", volumes]] as const) {
+    for (const name of Object.keys(list)) if (name.startsWith("vps-")) error([part, name], `"${name}": names starting with vps- are ours.`);
+  }
   for (const [name, v] of Object.entries(volumes)) {
     // a volume with options can point anywhere on the server, so only plain named volumes pass
     if (v !== null && !(isObj(v) && !Object.keys(v).length)) error(["volumes", name], `Volume "${name}" must have no options.`);
@@ -91,7 +95,7 @@ export function checkTemplate(text: string): TemplateCheck {
     if (typeof value === "string") {
       for (const m of value.replaceAll("$$", "").matchAll(/\$(?:\{([^}]*)\}?|([A-Za-z_]\w*))/g)) {
         const name = m[1] ?? m[2];
-        const ours = m[1] !== undefined && m[0].endsWith("}") && (name === "APP_URL" || name === "APP_DOMAIN" || /^SECRET:\w+$/.test(name) || (hasPostgres && POSTGRES_VARS.includes(name)));
+        const ours = m[1] !== undefined && m[0].endsWith("}") && (name === "APP_URL" || name === "APP_DOMAIN" || name === "TIMEZONE" || /^SECRET:\w+$/.test(name) || (hasPostgres && POSTGRES_VARS.includes(name)));
         if (!ours) error(path, POSTGRES_VARS.includes(name) ? `\${${name}} needs addons: [postgres].` : `"${m[0]}" is not a variable we provide. Write $$ for a plain dollar sign.`);
       }
     } else if (Array.isArray(value)) value.forEach((v, n) => variables(v, [...path, n]));

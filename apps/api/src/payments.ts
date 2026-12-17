@@ -121,6 +121,7 @@ export async function handlePaymentEvent(db: Db, event: PaymentEvent, now = Date
         region: input.region,
         months: input.months,
         status: "ordered",
+        timeZone: input.timeZone ?? "UTC",
         offerId: offer.id,
         templateVersionId: template?.id ?? null,
         offerCost: offer.cost,

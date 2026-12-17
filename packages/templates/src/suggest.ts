@@ -58,7 +58,7 @@ export function suggest(before: string): { length: number; options: Suggestion[]
 
   const variable = /\$(\{[\w:]*)?$/.exec(line);
   if (variable) {
-    const names = ["APP_URL", "APP_DOMAIN", "SECRET:name", ...POSTGRES_VARS];
+    const names = ["APP_URL", "APP_DOMAIN", "TIMEZONE", "SECRET:name", ...POSTGRES_VARS];
     return { length: variable[0].length, options: names.map((n) => ({ label: `\${${n}}`, detail: n.startsWith("POSTGRES") ? "needs addons: [postgres]" : "filled in by us" })) };
   }
 

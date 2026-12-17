@@ -45,10 +45,14 @@ func TestRegistersOnceThenAppliesWhatItIsTold(t *testing.T) {
 		return a
 	}
 	a := start()
+	// one check-in, then wait for any install it started
 	step := func() {
 		t.Helper()
-		if _, err := a.step(context.Background()); err != nil && !fail {
+		if _, err := a.step(context.Background()); err != nil {
 			t.Fatal(err)
+		}
+		if a.installing != nil {
+			<-a.wake
 		}
 	}
 
@@ -77,6 +81,38 @@ func TestRegistersOnceThenAppliesWhatItIsTold(t *testing.T) {
 	step() // not tried again straight away; the error is reported
 	if applies != 2 || last.ApplyError != "no such image" || last.AppliedRevision != "r1" {
 		t.Fatalf("applies %d, report %+v", applies, last)
+	}
+}
+
+func TestChecksInWhileInstalling(t *testing.T) {
+	beats := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/agent/register" {
+			json.NewEncoder(w).Encode(map[string]string{"agentToken": "t"})
+			return
+		}
+		beats++
+		json.NewEncoder(w).Encode(heartbeatReply{Desired: &Desired{Revision: "r1", Compose: "services: {}"}})
+	}))
+	defer server.Close()
+	a := newAgent(server.URL, "one-time", t.TempDir(), t.TempDir())
+	a.stats = func() Stats { return Stats{} }
+	slow, installs := make(chan struct{}), 0
+	a.compose = func(context.Context, string) error {
+		installs++
+		<-slow
+		return nil
+	}
+	for range 3 {
+		if _, err := a.step(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	close(slow)
+	<-a.wake
+	a.step(context.Background())
+	if beats != 4 || installs != 1 || a.read("applied") != "r1" {
+		t.Fatalf("beats %d, installs %d", beats, installs)
 	}
 }
 

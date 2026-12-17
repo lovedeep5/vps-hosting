@@ -15,6 +15,15 @@ const NAME = /^[a-z][a-z0-9-]{1,30}[a-z0-9]$/;
 const err = (message: string) => ({ error: message });
 const invoiceNumber = (n: number) => `INV-${String(n).padStart(4, "0")}`;
 
+/** The browser's time zone if it is a real one. */
+function knownZone(zone: unknown) {
+  try {
+    return typeof zone === "string" && zone ? new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone : "UTC";
+  } catch {
+    return "UTC";
+  }
+}
+
 /** A rule the customer broke, answered as 400 (or the given code) with a plain sentence. */
 class Refused extends Error {
   code: number;
@@ -98,7 +107,7 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
       if (!built.offer) throw new Refused("That plan is sold out there. Pick another location or period.", 409);
 
       const sessionId = `cs_${randomUUID().replace(/-/g, "")}`;
-      const input: CreateInstanceInput = { appId: body.appId, name, size: body.size, region: body.region, tier: body.tier, months: body.months };
+      const input: CreateInstanceInput = { appId: body.appId, name, size: body.size, region: body.region, tier: body.tier, months: body.months, timeZone: knownZone(body.timeZone) };
       await db.insert(checkoutSessions).values({
         id: sessionId,
         orgId: req.caller.orgId,

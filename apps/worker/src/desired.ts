@@ -1,0 +1,20 @@
+// What an instance's server should be running, worked out from its template and its details. Passwords and keys are
+// generated on first use. Both they and the finished file are stored sealed.
+import { createHash, randomBytes } from "node:crypto";
+import { eq, instances, seal, unseal, type Db } from "@vps/db";
+import { deployment, secretNames } from "@vps/templates";
+
+type Instance = typeof instances.$inferSelect;
+
+export async function desiredFor(db: Db, inst: Instance, template: string, host: string, key: string | undefined) {
+  const secrets: Record<string, string> = inst.secrets ? JSON.parse(unseal(inst.secrets, key)) : {};
+  const missing = secretNames(template).filter((n) => !secrets[n]);
+  if (missing.length) {
+    for (const n of missing) secrets[n] = randomBytes(24).toString("base64url");
+    // saved before any server hears of it: a lost key would lock the app out of its own data
+    await db.update(instances).set({ secrets: seal(JSON.stringify(secrets), key) }).where(eq(instances.id, inst.id));
+  }
+  const compose = deployment(template, { host, timeZone: inst.timeZone, secrets, env: inst.env });
+  const revision = createHash("sha256").update(compose).digest("hex").slice(0, 16);
+  return { revision, compose: seal(compose, key) };
+}

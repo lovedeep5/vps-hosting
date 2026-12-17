@@ -154,6 +154,9 @@ importers:
       '@vps/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@vps/templates':
+        specifier: workspace:*
+        version: link:../../packages/templates
       '@vps/types':
         specifier: workspace:*
         version: link:../../packages/types

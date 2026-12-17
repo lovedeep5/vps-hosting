@@ -97,7 +97,9 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [ ] Before real customers: the agent can update itself (today a server keeps the version it was created with)
 - [x] 3.3 DNS and SSL (Caddy): `name.apps.getn8nautomation.com`. Done 2026-12-18 and checked on a real 1 GB droplet (test page over https, after a reboot too, record removed on delete)
 - [ ] Before real customers: ask Let's Encrypt to raise the limit (50 new certificates a week for one domain)
-- 3.4 Template engine and first deploy
+- [x] 3.4 Template engine and first deploy. Done 2026-12-18: Uptime Kuma and n8n installed from orders on real 1 GB droplets (https, healthy, customer variables, reboot, delete). The preview now creates real servers
+- [ ] Before real customers: a new app's setup page is open to whoever reaches the address first (and new certificates are public), so protect first sign-up
+- [ ] Before real customers: ports 25, 465 and 587 are blocked on DigitalOcean (2525 works); explain this where apps ask for email settings
 - 3.5 Real-time progress to UI, retries and failure handling
 - 3.6 Automatic template test: throwaway server, install, health, memory measurement, backup, restore, upgrade
 
