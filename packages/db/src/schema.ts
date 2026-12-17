@@ -419,6 +419,9 @@ export const servers = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    /** its public name, and the DNS record to remove with it */
+    hostname: text("hostname"),
+    dnsRecordId: text("dns_record_id"),
     // the agent on the server (apps/api/src/agent.ts)
     /** one-time: handed to the server at creation, cleared at its first check-in */
     registrationToken: text("registration_token"),

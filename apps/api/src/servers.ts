@@ -23,6 +23,7 @@ export function serverRoutes(api: FastifyInstance, db: Db) {
         provider: s.provider,
         providerId: s.providerId ?? undefined,
         ip: s.ip,
+        hostname: s.hostname ?? undefined,
         status: s.status as "creating" | "active",
         error: s.error ?? s.agentError ?? undefined,
         createdAt: s.createdAt.toISOString(),

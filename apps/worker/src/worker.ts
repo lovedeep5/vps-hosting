@@ -1,7 +1,7 @@
 import { Queue, Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
 import { connect, DEAD_LETTER_QUEUE, JOB_QUEUE, jobRuns, runBilling, WORKER_HEARTBEAT_KEY, env } from "@vps/db";
-import { cloudFromEnv, handlers } from "./handlers.ts";
+import { cloudFromEnv, dnsFromEnv, handlers } from "./handlers.ts";
 import { relayOnce } from "./relay.ts";
 import { reconcile } from "./servers.ts";
 
@@ -23,6 +23,7 @@ export async function startWorker(opts: WorkerOptions = {}) {
   const prefix = opts.prefix ?? "bull";
   const { sql, db } = connect(opts.databaseUrl, 5);
   const cloud = cloudFromEnv();
+  const dns = cloud ? dnsFromEnv() : undefined;
   const redis = () => new Redis(redisUrl, { maxRetriesPerRequest: null });
   const conn = redis();
   const workerConn = redis();
@@ -96,7 +97,7 @@ export async function startWorker(opts: WorkerOptions = {}) {
   // real servers: remove the ones no longer needed, and move waiting or interrupted setups on
   let tidying: Promise<void> | null = null;
   const tidy = () => {
-    tidying ??= reconcile(db, cloud!, { log })
+    tidying ??= reconcile(db, cloud!, { dns, log })
       .catch((e) => log(`servers error: ${e instanceof Error ? e.message : e}`))
       .finally(() => (tidying = null));
   };

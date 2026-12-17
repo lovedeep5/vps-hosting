@@ -683,6 +683,7 @@ export function servers(now: number, empty = false): ServerOverview {
           provider: "digitalocean",
           providerId: String(512340000 + n),
           ip: i.ipv4,
+          hostname: `${i.name}.${BASE_DOMAIN}`,
           status: "active" as const,
           createdAt: i.createdAt,
           // one of each, so the panel shows all three

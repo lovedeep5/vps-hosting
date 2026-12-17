@@ -3,6 +3,8 @@
 // covered and a failed delete is simply tried again.
 import { randomBytes } from "node:crypto";
 import { and, eq, inArray, instanceJobs, instances, isNull, lt, ne, plans, servers, settings, sqlTag, type Db } from "@vps/db";
+import { address, type AddressOptions } from "./address.ts";
+import type { Dns } from "./cloudflare.ts";
 import { firstBoot } from "./first-boot.ts";
 
 export interface ServerSpec {
@@ -33,6 +35,10 @@ const RETRY_AFTER_MS = 2 * 60_000;
 const IN_FLIGHT_MS = 15 * 60_000;
 /** A new server whose agent has not checked in by now never will. */
 const CHECK_IN_MS = 15 * 60_000;
+/** Nor will an address that still has no certificate after this long. */
+const HTTPS_MS = 30 * 60_000;
+/** The certificate step of a provision job. */
+const CERT_STEP = 4;
 export const serverName = (instanceId: string) => `vh-${instanceId.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
 export interface Options {
@@ -122,34 +128,44 @@ export async function provisionReal(db: Db, cloud: Cloud, instanceId: string, op
   }
 }
 
-/** Fails orders whose new server never checked in; the loop below then removes the server. */
-async function failSilent(db: Db, opts: Options & { only?: string[]; log?: (m: string) => void }) {
-  const before = new Date((opts.now ?? Date.now)() - CHECK_IN_MS);
-  const silent = await db
+/**
+ * Fails orders whose new server never checked in, or whose address never answered; the loop below then removes the
+ * server. The clock starts when the server got its IP, and again when it got its name.
+ */
+async function failStuck(db: Db, opts: Options & AddressOptions) {
+  const now = (opts.now ?? Date.now)();
+  const open = await db
     .select({ s: servers, job: instanceJobs })
     .from(servers)
     .innerJoin(instances, eq(instances.id, servers.instanceId))
     .innerJoin(instanceJobs, and(eq(instanceJobs.instanceId, servers.instanceId), eq(instanceJobs.kind, "provision"), eq(instanceJobs.status, "running")))
-    .where(and(eq(servers.status, "active"), isNull(servers.lastSeenAt), lt(servers.updatedAt, before), isNull(instances.deletedAt), opts.only ? inArray(servers.instanceId, opts.only) : undefined));
-  for (const { s, job } of silent) {
+    .where(and(eq(servers.status, "active"), lt(servers.updatedAt, new Date(now - CHECK_IN_MS)), isNull(instances.deletedAt), opts.only ? inArray(servers.instanceId, opts.only) : undefined));
+  for (const { s, job } of open) {
+    const why = !s.lastSeenAt
+      ? "The agent never checked in."
+      : opts.dns && job.steps[CERT_STEP]?.state !== "done" && s.updatedAt.getTime() < now - HTTPS_MS
+        ? "The address never answered over https."
+        : null;
+    if (!why) continue;
     const steps = job.steps.map((x) => (x.state === "running" ? { ...x, state: "failed" as const } : x));
     await db.transaction(async (tx) => {
-      await tx.update(servers).set({ error: "The agent never checked in." }).where(eq(servers.id, s.id));
+      // the first reason is the useful one, so an earlier error is kept
+      await tx.update(servers).set({ error: s.error ? `${why} ${s.error}` : why }).where(eq(servers.id, s.id));
       await tx.update(instanceJobs).set({ steps, status: "failed", note: null, finishedAt: new Date() }).where(eq(instanceJobs.id, job.id));
       await tx.update(instances).set({ status: "failed" }).where(eq(instances.id, s.instanceId));
     });
-    opts.log?.(`no check-in from the server for ${s.instanceId}`);
+    opts.log?.(`${why} ${s.instanceId}`);
   }
 }
 
 /**
- * Destroys servers whose order is deleted or failed, then moves waiting and interrupted orders on. `only` limits it to
+ * Destroys servers (and their DNS names) whose order is deleted or failed, then moves waiting and interrupted orders on. `only` limits it to
  * some instances (tests share a database).
  */
-export async function reconcile(db: Db, cloud: Cloud, opts: Options & { only?: string[]; log?: (m: string) => void } = {}) {
+export async function reconcile(db: Db, cloud: Cloud, opts: Options & AddressOptions = {}) {
   const now = opts.now ?? Date.now;
   const log = opts.log ?? (() => {});
-  await failSilent(db, opts);
+  await failStuck(db, opts);
   const rows = await db
     .select({ s: servers, status: instances.status, deletedAt: instances.deletedAt })
     .from(servers)
@@ -158,6 +174,8 @@ export async function reconcile(db: Db, cloud: Cloud, opts: Options & { only?: s
   for (const { s, status, deletedAt } of rows) {
     if (status !== null && !deletedAt && status !== "failed") continue;
     try {
+      // the name goes first: it must never point at an address that is no longer ours
+      if (s.dnsRecordId) await removeName(db, opts.dns, s.id, s.hostname, s.dnsRecordId);
       const providerId = s.providerId ?? (await cloud.find(s.name));
       if (providerId) await cloud.destroy(providerId);
       else if (s.createdAt.getTime() > now() - IN_FLIGHT_MS && status !== "failed") continue;
@@ -177,4 +195,12 @@ export async function reconcile(db: Db, cloud: Cloud, opts: Options & { only?: s
     .where(and(eq(instanceJobs.kind, "provision"), eq(instanceJobs.status, "running"), ne(instances.status, "failed"), sqlTag`${instances.deletedAt} is null`, opts.only ? inArray(instances.id, opts.only) : undefined))
     .orderBy(instanceJobs.startedAt);
   for (const { id } of open) await provisionReal(db, cloud, id, opts);
+  await address(db, opts);
+}
+
+async function removeName(db: Db, dns: Dns | undefined, serverId: string, hostname: string | null, recordId: string) {
+  if (!dns) throw new Error("This server has a DNS record and no DNS provider is set up.");
+  // a newer instance may have taken the name, and with it the record
+  const [other] = hostname ? await db.select({ id: servers.id }).from(servers).where(and(eq(servers.hostname, hostname), ne(servers.id, serverId), ne(servers.status, "deleted"))) : [];
+  if (!other) await dns.remove(recordId);
 }

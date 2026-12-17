@@ -78,6 +78,13 @@
       "when": 1797534546070,
       "tag": "0010_real_mojo",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797535875194,
+      "tag": "0011_white_rattler",
+      "breakpoints": true
     }
   ]
 }

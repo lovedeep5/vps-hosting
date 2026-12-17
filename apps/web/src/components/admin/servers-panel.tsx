@@ -105,7 +105,14 @@ function Panel({ data }: { data: ServerOverview }) {
                 <tr key={s.id}>
                   <td className={td}>{s.instanceName}</td>
                   <td className={cn(td, "font-mono")}>{s.providerId ?? "Not yet"}</td>
-                  <td className={cn(td, "font-mono")}>{s.ip || "Not yet"}</td>
+                  <td className={cn(td, "font-mono")}>
+                    {s.ip || "Not yet"}
+                    {s.hostname && (
+                      <a href={`https://${s.hostname}`} target="_blank" rel="noreferrer" className="mt-1 block text-xs text-dim underline-offset-4 hover:underline">
+                        {s.hostname}
+                      </a>
+                    )}
+                  </td>
                   <td className={td}>
                     <StatusTag tone={s.error ? "bad" : s.status === "active" ? "ok" : "info"} text={s.error ? "Problem" : s.status === "active" ? "Running" : "Creating"} />
                     {s.error && <p className="mt-1 max-w-[320px] text-xs break-words text-bad">{s.error}</p>}

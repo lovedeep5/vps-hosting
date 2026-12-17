@@ -1,5 +1,6 @@
 import type { Job } from "bullmq";
 import type { Db } from "@vps/db";
+import { cloudflare, type Dns } from "./cloudflare.ts";
 import { digitalOcean } from "./digitalocean.ts";
 import { provisionFake } from "./provision.ts";
 import { provisionReal, type Cloud } from "./servers.ts";
@@ -13,6 +14,13 @@ export function cloudFromEnv(): Cloud | null {
   if (!token) throw new Error("PROVISIONER=digitalocean needs DIGITALOCEAN_TOKEN.");
   if (!process.env.AGENT_API_URL) throw new Error("PROVISIONER=digitalocean needs AGENT_API_URL, the address new servers reach the API at.");
   return digitalOcean(token, process.env.DIGITALOCEAN_SSH_KEY_ID);
+}
+
+/** Real servers need a name each, so real mode needs Cloudflare too. */
+export function dnsFromEnv(): Dns {
+  const { CLOUDFLARE_TOKEN, BASE_DOMAIN } = process.env;
+  if (!CLOUDFLARE_TOKEN || !BASE_DOMAIN) throw new Error("PROVISIONER=digitalocean needs CLOUDFLARE_TOKEN and BASE_DOMAIN.");
+  return cloudflare(CLOUDFLARE_TOKEN, BASE_DOMAIN);
 }
 
 /** Job handlers by topic. Handlers must be idempotent: a job can run more than once. */

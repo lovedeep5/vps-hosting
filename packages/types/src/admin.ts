@@ -229,6 +229,8 @@ export interface ServerOverview extends ServerSettings {
     provider: string;
     providerId?: string;
     ip: string;
+    /** its public name, once it has one */
+    hostname?: string;
     status: "creating" | "active";
     error?: string;
     createdAt: string;
