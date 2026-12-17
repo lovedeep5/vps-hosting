@@ -92,7 +92,7 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [x] 2.5.3 First two templates: Uptime Kuma and n8n on Postgres, both from 1 GB, memory measured in Docker. n8n is on sale **for development only** (owner, 2026-12-17). Images are not yet run on a real server (Phase 3)
 
 **Phase 3: Provisioning pipeline (the core)**
-- 3.1 DigitalOcean driver and pre-built server image (Premium can launch on this alone)
+- 3.1 DigitalOcean driver and pre-built server image (Premium can launch on this alone). Every server gets a 1.5 GB swap file, created at first boot, as headroom for short memory spikes (owner, 2026-12-17). Containers keep their memory limit and must not set `memswap_limit`, so Docker lets them spill into swap
 - 3.2 Agent: registration, heartbeat, desired state
 - 3.3 DNS and SSL (Caddy)
 - 3.4 Template engine and first deploy
