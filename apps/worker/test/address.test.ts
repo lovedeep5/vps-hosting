@@ -116,6 +116,66 @@ test("a server gets its name and its app, is running once healthy, and follows v
   assert.deepEqual([records.size, (await look(id)).s.status], [0, "deleted"]);
 });
 
+test("stop, start and restart reach the server, and the job ends when it has followed", async () => {
+  const { dns } = pretendDns();
+  const id = await order(`l${run.slice(-10)}`);
+  let status: number | null = 200;
+  const opts = { dns, only: [id], reach: async () => status };
+  // set up and healthy first
+  await reconcile(db, cloud, opts);
+  await applied(id);
+  await reconcile(db, cloud, opts);
+  assert.equal((await look(id)).i.status, "running");
+
+  const job = (kind: string) => db.insert(instanceJobs).values({ id: `job_${kind}_${id}_${Math.random()}`, instanceId: id, kind, steps: [{ label: "A", state: "running" as const }, { label: "B", state: "pending" as const }] });
+  const last = async () => (await db.select().from(instanceJobs).where(eq(instanceJobs.instanceId, id)).orderBy(instanceJobs.startedAt)).at(-1)!;
+  const run1 = (await told(id)).revision;
+
+  await db.update(instances).set({ power: "off" }).where(eq(instances.id, id));
+  await job("stop");
+  await reconcile(db, cloud, opts);
+  const stopped = await told(id);
+  assert.deepEqual([stopped.revision !== run1, JSON.parse(stopped.compose).services.app.image !== undefined], [true, true]);
+  assert.equal((await db.select().from(servers).where(eq(servers.instanceId, id)))[0].desired?.stopped, true);
+  assert.equal((await last()).status, "running", "not until the agent has done it");
+  await applied(id);
+  await reconcile(db, cloud, opts);
+  assert.deepEqual([(await last()).status, (await look(id)).i.status, (await look(id)).i.health], ["done", "stopped", "unknown"]);
+
+  await db.update(instances).set({ power: "on" }).where(eq(instances.id, id));
+  await job("start");
+  status = 502;
+  await reconcile(db, cloud, opts);
+  await applied(id);
+  await reconcile(db, cloud, opts);
+  assert.deepEqual([(await last()).status, (await look(id)).i.status], ["running", "stopped"], "followed, but not answering yet");
+  assert.deepEqual((await last()).steps.map((s) => s.state), ["done", "running"]);
+  status = 200;
+  await reconcile(db, cloud, opts);
+  assert.deepEqual([(await last()).status, (await look(id)).i.status, (await look(id)).i.health], ["done", "running", "healthy"]);
+
+  const before = (await told(id)).revision;
+  await db.update(instances).set({ restartCount: 1 }).where(eq(instances.id, id));
+  await job("restart");
+  await reconcile(db, cloud, opts);
+  const after = await db.select().from(servers).where(eq(servers.instanceId, id));
+  assert.deepEqual([after[0].desired?.revision !== before, after[0].desired?.restart], [true, 1]);
+  await applied(id);
+  await reconcile(db, cloud, opts);
+  assert.equal((await last()).status, "done");
+
+  // a start that never answers fails, and the switch goes back so nothing disagrees
+  await db.update(instances).set({ power: "off", status: "stopped" }).where(eq(instances.id, id));
+  await db.update(instances).set({ power: "on" }).where(eq(instances.id, id));
+  await job("start");
+  status = 502;
+  await reconcile(db, cloud, opts);
+  await applied(id);
+  await reconcile(db, cloud, { ...opts, now: () => Date.now() + 11 * 60_000 });
+  const failed = await last();
+  assert.deepEqual([failed.status, failed.note, (await look(id)).i.power, (await look(id)).i.status], ["failed", "The app did not answer in time. Try restarting it.", "off", "stopped"]);
+});
+
 test("an app that never becomes healthy fails the order and leaves nothing behind", async () => {
   const { dns, records } = pretendDns();
   const id = await order(`q${run.slice(-10)}`);

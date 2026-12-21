@@ -110,7 +110,7 @@ function Ready({ i }: { i: Instance }) {
   const failed = i.status === "failed";
   // a cancelled instance whose paid period is over
   const ended = i.status === "stopped" && !!i.cancelAt && !!now && Date.parse(i.cancelAt) <= now;
-  const offline = settingUp || failed || i.status === "stopped" || i.status === "suspended" || ORDERS_ONLY; // no real server yet
+  const offline = settingUp || failed || i.status === "stopped" || i.status === "suspended";
 
   return (
     <>
@@ -125,9 +125,9 @@ function Ready({ i }: { i: Instance }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5">
-          {!ORDERS_ONLY && i.status === "running" && <RestartButton i={i} />}
-          {!ORDERS_ONLY && i.status === "running" && <StopButton i={i} />}
-          {!ORDERS_ONLY && i.status === "stopped" && !ended && <StartButton i={i} />}
+          {i.status === "running" && <RestartButton i={i} />}
+          {i.status === "running" && <StopButton i={i} />}
+          {i.status === "stopped" && !ended && <StartButton i={i} />}
           <a
             href={offline ? undefined : `https://${i.domain}`}
             target="_blank"
@@ -296,7 +296,7 @@ function StopButton({ i }: { i: Instance }) {
           toast(`Stopping ${i.name}.`, "info");
         }}
       >
-        <p>{i.appName} goes offline and the server powers off. Your data stays on the server.</p>
+        <p>{i.appName} goes offline. The server and your data are kept.</p>
         <p>You are still billed for a stopped server. To stop paying, cancel it in Settings.</p>
       </ConfirmDialog>
     </>

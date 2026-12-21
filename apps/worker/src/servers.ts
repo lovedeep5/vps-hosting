@@ -4,6 +4,7 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, inArray, instanceJobs, instances, isNull, lt, ne, plans, servers, settings, sqlTag, type Db } from "@vps/db";
 import { address, type AddressOptions } from "./address.ts";
+import { lifecycle } from "./lifecycle.ts";
 import type { Dns } from "./cloudflare.ts";
 import { firstBoot } from "./first-boot.ts";
 
@@ -198,6 +199,7 @@ export async function reconcile(db: Db, cloud: Cloud, opts: Options & AddressOpt
     .orderBy(instanceJobs.startedAt);
   for (const { id } of open) await provisionReal(db, cloud, id, opts);
   await address(db, opts);
+  await lifecycle(db, opts);
 }
 
 /**

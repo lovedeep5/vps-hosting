@@ -17,7 +17,7 @@ export interface AddressOptions {
 }
 
 /** A certificate error or no answer throws, so any status means visitors can get through. */
-async function answers(url: string) {
+export async function answers(url: string) {
   try {
     return (await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(8000) })).status;
   } catch {

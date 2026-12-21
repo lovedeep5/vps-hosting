@@ -16,6 +16,7 @@ const TITLE: Record<JobKind, (i: Instance) => string> = {
   resize: (i) => `Resizing ${i.name}`,
   stop: (i) => `Stopping ${i.name}`,
   start: (i) => `Starting ${i.name}`,
+  restart: (i) => `Restarting ${i.appName}`,
 };
 const NOTE: Record<JobKind, string> = {
   provision: "A few minutes. You can leave this page and come back.",
@@ -25,6 +26,7 @@ const NOTE: Record<JobKind, string> = {
   resize: "A backup is taken first. Your app is offline for about a minute while traffic moves to the new server.",
   stop: "The server is kept with all its data. Start it again any time.",
   start: "Usually under a minute.",
+  restart: "Usually under a minute. The app is offline meanwhile.",
 };
 
 /** Live steps of the instance's running job. Starts watching the job when shown. */

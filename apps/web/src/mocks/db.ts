@@ -89,6 +89,11 @@ function jobPlan(kind: JobKind, appName: string, extra?: string): [string, numbe
         ["Starting the app", 2500],
         ["Health check", 1500],
       ];
+    case "restart":
+      return [
+        ["Restarting the app", 2500],
+        ["Health check", 1500],
+      ];
   }
 }
 

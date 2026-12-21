@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { after, before, test } from "node:test";
-import { connect, coupons, eq, instances, runBilling, runMigrations, users } from "@vps/db";
+import { connect, coupons, eq, instances, runBilling, runMigrations, servers, users } from "@vps/db";
 import { addMonths } from "@vps/types/pricing";
-import type { BillingDetails, Coupon, CouponInput, CreateInstanceResult, CreditInfo, Instance } from "@vps/types";
+import type { BillingDetails, Coupon, CouponInput, CreateInstanceResult, CreditInfo, Instance, Job } from "@vps/types";
 import { seedApps } from "../src/apps.ts";
 import { seedDatabase } from "../src/catalog.ts";
 import { buildServer } from "../src/server.ts";
@@ -90,6 +90,7 @@ after(async () => {
   await sql`delete from subscriptions where org_id like ${mine}`;
   await sql`delete from instance_jobs where instance_id in (select id from instances where org_id like ${mine})`;
   await sql`delete from outbox where payload->>'instanceId' in (select id from instances where org_id like ${mine})`;
+  await sql`delete from servers where instance_id in (select id from instances where org_id like ${mine})`;
   await sql`delete from instances where org_id like ${mine}`;
   await sql`delete from checkout_sessions where org_id like ${mine}`;
   await sql`delete from payment_events where org_id like ${mine}`;
@@ -121,6 +122,7 @@ const control = (w: Who, action: string) => call<{ ok?: boolean; error?: string 
 const card = (w: Who, kind = "works") => call<{ error?: string }>(w, "POST", "/test-pay/card", { card: kind });
 const DAY = 86_400_000;
 const later = (w: Who, days: number) => runBilling(db, Date.now() + days * DAY, w.org);
+const power = async (id: string) => (await db.select().from(instances).where(eq(instances.id, id)))[0].power;
 const rowOf = async (id: string) => (await db.select().from(instances).where(eq(instances.id, id)))[0];
 
 test("a due subscription renews once, at the price agreed, for one more period", async () => {
@@ -168,12 +170,14 @@ test("a failed renewal goes past due, pauses after a week, and a working card br
   assert.equal(bill.state, "suspended");
   const paused = await get(w, id);
   assert.deepEqual([paused.status, paused.suspendedReason], ["suspended", "payment"]);
+  assert.equal(await power(id), "off", "the server is told to stop the app");
 
   assert.equal((await card(w)).status, 200);
   bill = await billing(w);
   assert.equal(bill.state, "ok");
   assert.equal(bill.invoices.filter((i) => i.status === "paid").length, 2);
   assert.equal((await get(w, id)).status, "running");
+  assert.equal(await power(id), "on", "and to start it again");
   const days = (Date.parse(bill.lines[0].renewsAt) - Date.now()) / DAY;
   assert.ok(days > 27, "a fresh period starts when it is paid after a pause");
 });
@@ -270,4 +274,69 @@ test("test controls and the card are for team admins, and only touch their own t
   assert.ok((await call<CreditInfo>(c, "GET", "/me/credit")).body);
   await control(c, "expire_credit");
   assert.equal((await call(c, "GET", "/me/credit")).body, null);
+});
+
+/** Orders an instance that is up, with its setup finished. */
+async function up(w: Who, body = order()) {
+  const id = await running(w, body);
+  await sql`update instance_jobs set status = 'done' where instance_id = ${id}`;
+  return id;
+}
+const lastJob = async (id: string) => (await sql<{ id: string; kind: string; status: string }[]>`select id, kind, status from instance_jobs where instance_id = ${id} order by started_at desc limit 1`)[0];
+
+test("stop, start and restart with no real server finish at once", async () => {
+  const w = fresh("sim");
+  const id = await up(w);
+  const stop = await call<Job>(w, "POST", `/instances/${id}/stop`);
+  assert.deepEqual([stop.status, stop.body.kind, stop.body.status], [200, "stop", "done"]);
+  assert.deepEqual([(await get(w, id)).status, await power(id)], ["stopped", "off"]);
+  assert.equal((await call(w, "POST", `/instances/${id}/stop`)).status, 409, "already stopped");
+  assert.equal((await call(w, "POST", `/instances/${id}/restart`)).status, 409, "a stopped one cannot be restarted");
+  assert.equal((await call<Job>(w, "POST", `/instances/${id}/start`)).body.status, "done");
+  assert.deepEqual([(await get(w, id)).status, await power(id)], ["running", "on"]);
+  assert.equal((await call(w, "POST", `/instances/${id}/restart`)).status, 200);
+});
+
+test("with a real server the switch is flipped and the job waits for the server", async () => {
+  const w = fresh("real");
+  const id = await up(w);
+  await db.insert(servers).values({ id: `srv_${run}_${id}`, instanceId: id, provider: "digitalocean", name: `vh-${id}`, status: "active" });
+
+  assert.equal((await call(fresh("other"), "POST", `/instances/${id}/stop`)).status, 404, "another team's instance");
+  const stop = await call<Job>(w, "POST", `/instances/${id}/stop`);
+  assert.deepEqual([stop.status, stop.body.status, stop.body.steps.map((s) => s.state)], [200, "running", ["running"]]);
+  assert.deepEqual([(await get(w, id)).status, await power(id), (await get(w, id)).activeJob?.kind], ["running", "off", "stop"]);
+  assert.equal((await call(w, "POST", `/instances/${id}/restart`)).status, 409, "one thing at a time");
+
+  // the worker finished it
+  await sql`update instance_jobs set status = 'done' where id = ${stop.body.id}`;
+  await db.update(instances).set({ status: "stopped" }).where(eq(instances.id, id));
+  const start = await call<Job>(w, "POST", `/instances/${id}/start`);
+  assert.deepEqual([start.body.status, start.body.steps.length, await power(id)], ["running", 2, "on"]);
+  await sql`update instance_jobs set status = 'done' where id = ${start.body.id}`;
+  await db.update(instances).set({ status: "running" }).where(eq(instances.id, id));
+
+  const restart = await call<Instance>(w, "POST", `/instances/${id}/restart`);
+  assert.equal(restart.body.activeJob?.kind, "restart");
+  assert.equal((await rowOf(id)).restartCount, 1);
+  assert.equal((await lastJob(id)).kind, "restart");
+});
+
+test("a stopped instance cannot be started once its paid period is over", async () => {
+  const w = fresh("over");
+  const id = await up(w);
+  await call(w, "POST", `/instances/${id}/stop`);
+  await sql`update subscriptions set status = 'ended' where instance_id = ${id}`;
+  const r = await call<{ error: string }>(w, "POST", `/instances/${id}/start`);
+  assert.deepEqual([r.status, /paid period is over/.test(r.body.error)], [409, true]);
+});
+
+test("a new location cannot be picked while the failed attempt's server is still being removed", async () => {
+  const w = fresh("leftover");
+  const id = await running(w, order({ size: "2gb" }));
+  await db.update(instances).set({ status: "failed" }).where(eq(instances.id, id));
+  await db.insert(servers).values({ id: `srv_${run}_${id}`, instanceId: id, provider: "digitalocean", name: `vh-${id}`, status: "active" });
+  assert.equal((await call(w, "POST", `/instances/${id}/retry`, { region: "eu" })).status, 409);
+  await db.update(servers).set({ status: "deleted" }).where(eq(servers.instanceId, id));
+  assert.equal((await call(w, "POST", `/instances/${id}/retry`, { region: "eu" })).status, 200);
 });

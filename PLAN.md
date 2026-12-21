@@ -100,7 +100,8 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [x] 3.4 Template engine and first deploy. Done 2026-12-18: Uptime Kuma and n8n installed from orders on real 1 GB droplets (https, healthy, customer variables, reboot, delete). The preview now creates real servers
 - [ ] Before real customers: a new app's setup page is open to whoever reaches the address first (and new certificates are public), so protect first sign-up
 - [ ] Before real customers: ports 25, 465 and 587 are blocked on DigitalOcean (2525 works); explain this where apps ask for email settings
-- 3.5 Real-time progress to UI, retries and failure handling
+- [x] 3.5 Real servers: restart, stop and start, pause and resume for an unpaid bill, and failure handling. Done 2026-12-21 and checked on real 1 GB droplets (stop 36 s, start 32 s, restart 24 s, unpaid-bill pause and payment, a forced failure ending in a retry and in a refund with the server and DNS name removed). Health after the app is running is not watched yet (Phase 4)
+- [ ] Admin > Instances is still on mock data: staff cannot yet retry, delete or see the agent's last error per instance (Servers on the Providers page shows it)
 - 3.6 Automatic template test: throwaway server, install, health, memory measurement, backup, restore, upgrade
 
 **Phase 4: Instances**

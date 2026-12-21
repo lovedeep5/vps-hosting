@@ -2,7 +2,7 @@
 // A team (Clerk org) is one customer; members see its instances, only admins order, cancel or open billing.
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { and, asc, catalogApps, checkoutSessions, couponRedemptions, coupons, credits, customers, desc, endSubscription, enqueue, eq, inArray, instanceJobs, KEEP_DAYS, payOutstanding, runBilling, SUSPEND_AFTER_DAYS, instances, invoices, isNull, locations, ne, sqlTag, subscriptions, type Db } from "@vps/db";
+import { and, asc, catalogApps, checkoutSessions, couponRedemptions, coupons, credits, customers, desc, endSubscription, enqueue, eq, inArray, instanceJobs, KEEP_DAYS, payOutstanding, runBilling, servers, SUSPEND_AFTER_DAYS, instances, invoices, isNull, locations, ne, sqlTag, subscriptions, type Db } from "@vps/db";
 import { addMonths, computeQuote, couponProblem, pickOffer } from "@vps/types/pricing";
 import type { BillingDetails, BillingLine, BillingSummary, CheckoutSession, CreateInstanceInput, CreateInstanceResult, Instance, InstanceStatus, Job, JobKind, Quote, QuoteRequest, TestCardInput, TestControl } from "@vps/types";
 import { orderableApp } from "./apps.ts";
@@ -253,6 +253,9 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
     const row = await failedOne(req.caller.orgId, req.params.id);
     if (!row) return reply.code(404).send(err("That instance does not exist."));
     if (row.i.status !== "failed") return reply.code(409).send(err("This instance is not waiting for a new location."));
+    // the failed attempt's server is removed in the background; a new one must not start on top of it
+    const [leftover] = await db.select({ id: servers.id }).from(servers).where(and(eq(servers.instanceId, row.i.id), ne(servers.status, "deleted")));
+    if (leftover) return reply.code(409).send(err("We are still cleaning up the failed attempt. Try again in a minute."));
     const config = await loadPricing(db);
     const plan = config.plans.find((p) => p.tier === row.i.tier && p.size === row.i.size);
     const offer = plan ? pickOffer(config, plan, String(req.body?.region), row.i.months as 1 | 3 | 6 | 12) : null;
@@ -395,24 +398,66 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
     return (await viewOne(req.caller.orgId, req.params.id)) ?? reply.code(404).send(err("That instance does not exist."));
   });
 
+  // ---- stop, start and restart -------------------------------------------------------------------
+  // The switch is written here; the worker tells the server's agent and finishes the job when the app has followed.
+
+  const POWER_STEPS = { stop: ["Stopping the app"], start: ["Starting the app", "Health check"], restart: ["Restarting the app", "Health check"] } as const;
+
+  async function power(orgId: string, id: string, kind: keyof typeof POWER_STEPS): Promise<{ job: Job } | { error: string; code: number }> {
+    return db.transaction(async (tx) => {
+      const [i] = await tx.select().from(instances).where(and(eq(instances.id, id), eq(instances.orgId, orgId), isNull(instances.deletedAt))).for("update");
+      if (!i) return { error: "That instance does not exist.", code: 404 };
+      const [busy] = await tx.select({ id: instanceJobs.id }).from(instanceJobs).where(and(eq(instanceJobs.instanceId, id), eq(instanceJobs.status, "running")));
+      if (busy) return { error: "Something is already running on this instance. Try again when it finishes.", code: 409 };
+      if (kind === "start") {
+        const [ended] = await tx.select({ id: subscriptions.id }).from(subscriptions).where(and(eq(subscriptions.instanceId, id), eq(subscriptions.status, "ended")));
+        if (i.status !== "stopped" || ended) return { error: ended ? "The paid period is over, so this can no longer be started." : "This instance is not stopped.", code: 409 };
+      } else if (i.status !== "running") {
+        return { error: kind === "stop" ? "Only a running instance can be stopped." : "Only a running instance can be restarted.", code: 409 };
+      }
+      const [server] = await tx.select({ id: servers.id }).from(servers).where(and(eq(servers.instanceId, id), ne(servers.status, "deleted")));
+      const steps = POWER_STEPS[kind].map((label, n) => ({ label, state: n === 0 ? ("running" as const) : ("pending" as const) }));
+      const row = { id: `job_${randomUUID().replace(/-/g, "").slice(0, 16)}`, instanceId: id, kind, steps };
+      if (server) {
+        await tx.update(instances).set(kind === "restart" ? { restartCount: sqlTag`${instances.restartCount} + 1` } : { power: kind === "stop" ? "off" : "on" }).where(eq(instances.id, id));
+        const [made] = await tx.insert(instanceJobs).values(row).returning();
+        return { job: jobView(made) };
+      }
+      // no real server (setup is simulated): nothing to wait for
+      await tx.update(instances).set(kind === "stop" ? { status: "stopped", health: "unknown", power: "off" } : { status: "running", health: "healthy", power: "on" }).where(eq(instances.id, id));
+      const [made] = await tx.insert(instanceJobs).values({ ...row, status: "done", finishedAt: new Date(), steps: steps.map((s) => ({ ...s, state: "done" as const })) }).returning();
+      return { job: jobView(made) };
+    });
+  }
+  const jobView = (j: typeof instanceJobs.$inferSelect): Job => ({
+    id: j.id,
+    kind: j.kind as JobKind,
+    instanceId: j.instanceId,
+    status: j.status,
+    startedAt: j.startedAt.toISOString(),
+    finishedAt: j.finishedAt?.toISOString(),
+    steps: j.steps,
+    note: j.note ?? undefined,
+  });
+
+  for (const kind of ["stop", "start"] as const) {
+    api.post<{ Params: { id: string } }>(`/instances/${"{id}"}/${kind}`.replace("{id}", ":id"), { preHandler: requireTeamAdmin }, async (req, reply) => {
+      const r = await power(req.caller.orgId, req.params.id, kind);
+      return "job" in r ? r.job : reply.code(r.code).send(err(r.error));
+    });
+  }
+  api.post<{ Params: { id: string } }>("/instances/:id/restart", { preHandler: requireTeamAdmin }, async (req, reply) => {
+    const r = await power(req.caller.orgId, req.params.id, "restart");
+    return "job" in r ? viewOne(req.caller.orgId, req.params.id) : reply.code(r.code).send(err(r.error));
+  });
+
   api.get<{ Params: { id: string } }>("/jobs/:id", async (req, reply): Promise<Job | unknown> => {
     const [row] = await db
       .select({ j: instanceJobs })
       .from(instanceJobs)
       .innerJoin(instances, eq(instances.id, instanceJobs.instanceId))
       .where(and(eq(instanceJobs.id, req.params.id), eq(instances.orgId, req.caller.orgId)));
-    if (!row) return reply.code(404).send(err("That task does not exist."));
-    const j = row.j;
-    return {
-      id: j.id,
-      kind: j.kind as JobKind,
-      instanceId: j.instanceId,
-      status: j.status,
-      startedAt: j.startedAt.toISOString(),
-      finishedAt: j.finishedAt?.toISOString(),
-      steps: j.steps,
-      note: j.note ?? undefined,
-    } satisfies Job;
+    return row ? jobView(row.j) : reply.code(404).send(err("That task does not exist."));
   });
 
   // ---- billing --------------------------------------------------------------------------------------

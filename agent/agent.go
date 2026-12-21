@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -19,6 +20,10 @@ import (
 type Desired struct {
 	Revision string `json:"revision"`
 	Compose  string `json:"compose"`
+	// Stopped: the app is switched off but kept, with its data
+	Stopped bool `json:"stopped"`
+	// Restart goes up each time the customer restarts the app
+	Restart int `json:"restart"`
 }
 
 type heartbeatReply struct {
@@ -51,7 +56,7 @@ type agent struct {
 	installing chan applyResult
 	wake       chan struct{}
 	// swapped out in tests
-	compose func(ctx context.Context, dir string) error
+	compose func(ctx context.Context, dir string, args ...string) error
 	stats   func() Stats
 }
 
@@ -63,7 +68,7 @@ func newAgent(api, registration, stateDir, appDir string) *agent {
 		appDir:       appDir,
 		client:       &http.Client{Timeout: 30 * time.Second},
 		wake:         make(chan struct{}, 1),
-		compose:      composeUp,
+		compose:      composeRun,
 		stats:        readStats,
 	}
 }
@@ -150,14 +155,38 @@ func (a *agent) apply(ctx context.Context, d Desired) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
-	if err := a.compose(ctx, a.appDir); err != nil {
+	if d.Stopped {
+		// a stack that was never created has nothing to stop
+		if err := a.compose(ctx, a.appDir, "stop"); err != nil {
+			return err
+		}
+		return a.write("applied", d.Revision)
+	}
+	if err := a.compose(ctx, a.appDir, "up", "-d", "--remove-orphans"); err != nil {
 		return err
+	}
+	// a restart asked for since the last one; apps changed by "up" were already recreated
+	if strconv.Itoa(d.Restart) != a.restarted() {
+		if err := a.compose(ctx, a.appDir, "restart"); err != nil {
+			return err
+		}
+		if err := a.write("restarted", strconv.Itoa(d.Restart)); err != nil {
+			return err
+		}
 	}
 	return a.write("applied", d.Revision)
 }
 
-func composeUp(ctx context.Context, dir string) error {
-	cmd := exec.CommandContext(ctx, "docker", "compose", "-f", filepath.Join(dir, "compose.yaml"), "up", "-d", "--remove-orphans")
+// restarted is the restart number already carried out; a server that never restarted has done number 0.
+func (a *agent) restarted() string {
+	if n := a.read("restarted"); n != "" {
+		return n
+	}
+	return "0"
+}
+
+func composeRun(ctx context.Context, dir string, args ...string) error {
+	cmd := exec.CommandContext(ctx, "docker", append([]string{"compose", "-f", filepath.Join(dir, "compose.yaml")}, args...)...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		text := strings.TrimSpace(string(out))

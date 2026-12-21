@@ -62,14 +62,14 @@ async function settle(tx: Tx, sub: Sub, invoice: typeof invoices.$inferSelect, n
       .values({ couponId: sub.couponId, orgId: sub.orgId, userId: inst?.createdBy ?? "", invoiceId: invoice.id, discount: invoice.discount, renewal: true })
       .onConflictDoNothing();
   }
-  if (paused) await tx.update(instances).set({ status: "running", health: "healthy", suspendedReason: null }).where(eq(instances.id, sub.instanceId));
+  if (paused) await tx.update(instances).set({ status: "running", health: "healthy", suspendedReason: null, power: "on" }).where(eq(instances.id, sub.instanceId));
 }
 
 /** The subscription stops for good: the server is switched off, anything unpaid is written off. */
 export async function endSubscription(tx: Tx, subId: string, instanceId: string, stoppedAt: Date) {
   await tx.update(subscriptions).set({ status: "ended", pastDueAt: null }).where(eq(subscriptions.id, subId));
   await tx.update(invoices).set({ status: "void" }).where(and(eq(invoices.subscriptionId, subId), inArray(invoices.status, ["open", "failed"])));
-  await tx.update(instances).set({ status: "stopped", health: "unknown", suspendedReason: null, cancelAt: stoppedAt }).where(eq(instances.id, instanceId));
+  await tx.update(instances).set({ status: "stopped", health: "unknown", suspendedReason: null, cancelAt: stoppedAt, power: "off" }).where(eq(instances.id, instanceId));
 }
 
 async function advance(tx: Tx, subId: string, now: number) {
@@ -107,7 +107,7 @@ async function advance(tx: Tx, subId: string, now: number) {
   if (now >= since + SUSPEND_AFTER_DAYS * DAY) {
     await tx
       .update(instances)
-      .set({ status: "suspended", health: "unknown", suspendedReason: "payment" })
+      .set({ status: "suspended", health: "unknown", suspendedReason: "payment", power: "off" })
       .where(and(eq(instances.id, sub.instanceId), inArray(instances.status, ["running", "stopped"]), isNull(instances.deletedAt)));
   }
 }

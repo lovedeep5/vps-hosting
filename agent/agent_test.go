@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -35,7 +36,7 @@ func TestRegistersOnceThenAppliesWhatItIsTold(t *testing.T) {
 	start := func() *agent {
 		a := newAgent(server.URL+"/", "one-time", state, app)
 		a.stats = func() Stats { return Stats{MemoryTotalMb: 961} }
-		a.compose = func(context.Context, string) error {
+		a.compose = func(_ context.Context, _ string, _ ...string) error {
 			applies++
 			if fail {
 				return errors.New("no such image")
@@ -98,7 +99,7 @@ func TestChecksInWhileInstalling(t *testing.T) {
 	a := newAgent(server.URL, "one-time", t.TempDir(), t.TempDir())
 	a.stats = func() Stats { return Stats{} }
 	slow, installs := make(chan struct{}), 0
-	a.compose = func(context.Context, string) error {
+	a.compose = func(_ context.Context, _ string, _ ...string) error {
 		installs++
 		<-slow
 		return nil
@@ -113,6 +114,56 @@ func TestChecksInWhileInstalling(t *testing.T) {
 	a.step(context.Background())
 	if beats != 4 || installs != 1 || a.read("applied") != "r1" {
 		t.Fatalf("beats %d, installs %d", beats, installs)
+	}
+}
+
+func TestStopStartAndRestartFollowTheRevision(t *testing.T) {
+	var desired Desired
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/agent/register" {
+			json.NewEncoder(w).Encode(map[string]string{"agentToken": "t"})
+			return
+		}
+		json.NewEncoder(w).Encode(heartbeatReply{Desired: &desired})
+	}))
+	defer server.Close()
+	state := t.TempDir()
+	var ran []string
+	start := func() *agent {
+		a := newAgent(server.URL, "one-time", state, t.TempDir())
+		a.stats = func() Stats { return Stats{} }
+		a.compose = func(_ context.Context, _ string, args ...string) error {
+			ran = append(ran, strings.Join(args, " "))
+			return nil
+		}
+		return a
+	}
+	a := start()
+	round := func(d Desired) string {
+		t.Helper()
+		desired, ran = d, nil
+		a.step(context.Background())
+		if a.installing != nil {
+			<-a.wake
+		}
+		return strings.Join(ran, "; ")
+	}
+	if got := round(Desired{Revision: "r1", Compose: "x"}); got != "up -d --remove-orphans" {
+		t.Fatal("first run:", got)
+	}
+	if got := round(Desired{Revision: "r2", Compose: "x", Stopped: true}); got != "stop" {
+		t.Fatal("stop:", got)
+	}
+	if got := round(Desired{Revision: "r3", Compose: "x"}); got != "up -d --remove-orphans" {
+		t.Fatal("start, no restart asked for:", got)
+	}
+	if got := round(Desired{Revision: "r4", Compose: "x", Restart: 1}); got != "up -d --remove-orphans; restart" {
+		t.Fatal("restart:", got)
+	}
+	// the restart is not repeated by a later change, even after the agent itself restarts
+	a = start()
+	if got := round(Desired{Revision: "r5", Compose: "y", Restart: 1}); got != "up -d --remove-orphans" {
+		t.Fatal("after restart number 1:", got)
 	}
 }
 

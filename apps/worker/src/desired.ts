@@ -15,6 +15,8 @@ export async function desiredFor(db: Db, inst: Instance, template: string, host:
     await db.update(instances).set({ secrets: seal(JSON.stringify(secrets), key) }).where(eq(instances.id, inst.id));
   }
   const compose = deployment(template, { host, timeZone: inst.timeZone, secrets, env: inst.env });
-  const revision = createHash("sha256").update(compose).digest("hex").slice(0, 16);
-  return { revision, compose: seal(compose, key) };
+  const stopped = inst.power === "off";
+  // anything that changes what the server should do changes the revision
+  const revision = createHash("sha256").update(`${compose}|${stopped}|${inst.restartCount}`).digest("hex").slice(0, 16);
+  return { revision, compose: seal(compose, key), stopped, restart: inst.restartCount };
 }

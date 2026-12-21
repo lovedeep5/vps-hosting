@@ -246,6 +246,10 @@ export const instances = pgTable(
     timeZone: text("time_zone").notNull().default("UTC"),
     /** passwords and keys generated for this app, sealed with SECRETS_KEY */
     secrets: text("secrets"),
+    /** whether the app should be running on its server: off after Stop, an unpaid bill or the end of the period */
+    power: text("power", { enum: ["on", "off"] }).notNull().default("on"),
+    /** goes up with each Restart; the agent restarts the app when it sees a new number */
+    restartCount: integer("restart_count").notNull().default(0),
     cancelAt: timestamp("cancel_at", { withTimezone: true }),
     suspendedReason: text("suspended_reason", { enum: ["payment", "abuse"] }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -435,7 +439,7 @@ export const servers = pgTable(
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     stats: jsonb("stats").$type<{ memoryTotalMb: number; memoryAvailableMb: number; swapUsedMb: number; diskTotalGb: number; diskFreeGb: number }>(),
     /** what the agent should be running; null = nothing yet */
-    desired: jsonb("desired").$type<{ revision: string; compose: string }>(),
+    desired: jsonb("desired").$type<{ revision: string; compose: string; stopped?: boolean; restart?: number }>(),
     appliedRevision: text("applied_revision"),
     agentError: text("agent_error"),
   },

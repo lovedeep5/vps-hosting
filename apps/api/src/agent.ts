@@ -84,7 +84,7 @@ export function agentRoutes(app: FastifyInstance, db: Db, binary?: string, secre
       .where(eq(servers.id, server.id));
     await moveOn(db, server.instanceId);
     // stored sealed: it holds the app's passwords
-    const desired = server.desired ? { revision: server.desired.revision, compose: unseal(server.desired.compose, secretsKey) } : null;
+    const desired = server.desired ? { ...server.desired, compose: unseal(server.desired.compose, secretsKey) } : null;
     return { intervalSeconds: INTERVAL_SECONDS, desired };
   });
 }

@@ -1,6 +1,6 @@
 # Phase 3: real servers
 
-Status: approved 2026-12-18. **3.1 to 3.4 are built**; 3.5 and 3.6 are not.
+Status: approved 2026-12-18. **3.1 to 3.5 are built**; 3.6 is not.
 
 Goal: a paid order becomes a real DigitalOcean server running the app at its own https address. No money is taken (test checkout stays).
 

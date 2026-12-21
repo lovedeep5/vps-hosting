@@ -109,7 +109,7 @@ export interface Instance {
   suspendedReason?: "payment" | "abuse";
 }
 
-export type JobKind = "provision" | "update" | "restore" | "backup" | "resize" | "stop" | "start";
+export type JobKind = "provision" | "update" | "restore" | "backup" | "resize" | "stop" | "start" | "restart";
 export type StepState = "pending" | "running" | "done" | "failed";
 
 export interface Job {
