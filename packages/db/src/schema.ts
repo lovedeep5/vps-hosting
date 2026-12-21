@@ -445,3 +445,27 @@ export const servers = pgTable(
   },
   (t) => [uniqueIndex("servers_instance_live_idx").on(t.instanceId).where(sql`${t.status} <> 'deleted'`)],
 );
+
+/** Automatic tests of a template version on a throwaway server (apps/worker/src/template-test.ts). */
+export const templateTests = pgTable(
+  "template_tests",
+  {
+    id: text("id").primaryKey(),
+    versionId: text("version_id").notNull(),
+    appId: text("app_id").notNull(),
+    status: text("status", { enum: ["queued", "running", "passed", "failed"] }).notNull().default("queued"),
+    steps: jsonb("steps").$type<{ label: string; state: "pending" | "running" | "done" | "failed" }[]>().notNull(),
+    /** shown while the test waits, e.g. for a free server */
+    note: text("note"),
+    error: text("error"),
+    /** nothing real was created (the worker has no provider) */
+    simulated: boolean("simulated").notNull().default(false),
+    result: jsonb("result").$type<{ secondsToHealthy: number; memoryTotalMb: number; memoryAvailableMb: number; swapUsedMb: number; diskFreeGb: number; size: string }>(),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [index("template_tests_version_idx").on(t.versionId)],
+);
+

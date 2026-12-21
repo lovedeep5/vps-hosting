@@ -471,6 +471,8 @@ export const adminApi = {
     MOCK_LIVE ? mock(({ now }) => tpl.saveVersion(now, versionId, text)) : http(`/admin/versions/${enc(versionId)}`, { method: "PUT", body: JSON.stringify({ text }) }),
   setVersionStatus: (versionId: string, status: TemplateStatus): Promise<AdminAppDetail> =>
     MOCK_LIVE ? mock(({ now }) => tpl.setStatus(now, versionId, status)) : http(`/admin/versions/${enc(versionId)}/status`, { method: "POST", body: JSON.stringify({ status }) }),
+  testVersion: (versionId: string): Promise<AdminAppDetail> =>
+    MOCK_LIVE ? mock(({ now }) => tpl.testVersion(now, versionId)) : http(`/admin/versions/${enc(versionId)}/test`, { method: "POST" }),
   pricing: (): Promise<PricingConfig> => (MOCK_LIVE ? mock(({ now }) => admin.getAdminDb(now).pricing) : http("/admin/pricing")),
   user: (id: string): Promise<AdminUserDetail> => (USE_MOCKS ? mock(({ now }) => admin.userDetail(now, id)) : http(`/admin/users/${enc(id)}`)),
   /** Records the start of a read-only "view as" session in the audit log. */

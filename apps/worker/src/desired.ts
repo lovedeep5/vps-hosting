@@ -20,3 +20,9 @@ export async function desiredFor(db: Db, inst: Instance, template: string, host:
   const revision = createHash("sha256").update(`${compose}|${stopped}|${inst.restartCount}`).digest("hex").slice(0, 16);
   return { revision, compose: seal(compose, key), stopped, restart: inst.restartCount };
 }
+
+/** A finished Compose file as the agent is told it: sealed, with its revision. For servers with no instance (tests). */
+export async function desiredSealed(compose: string, key: string | undefined) {
+  const revision = createHash("sha256").update(`${compose}|false|0`).digest("hex").slice(0, 16);
+  return { revision, compose: seal(compose, key), stopped: false, restart: 0 };
+}

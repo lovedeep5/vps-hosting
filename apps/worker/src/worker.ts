@@ -4,6 +4,7 @@ import { connect, DEAD_LETTER_QUEUE, JOB_QUEUE, jobRuns, runBilling, WORKER_HEAR
 import { cloudFromEnv, dnsFromEnv, handlers } from "./handlers.ts";
 import { relayOnce } from "./relay.ts";
 import { reconcile, startingLimit } from "./servers.ts";
+import { runTemplateTests } from "./template-test.ts";
 
 export type WorkerOptions = {
   databaseUrl?: string;
@@ -105,6 +106,14 @@ export async function startWorker(opts: WorkerOptions = {}) {
       .finally(() => (tidying = null));
   };
   const tidyTimer = cloud ? setInterval(tidy, 10_000) : undefined;
+  // template tests take minutes: their own loop, so they never hold up the one above
+  let testing: Promise<void> | null = null;
+  const testNext = () => {
+    testing ??= runTemplateTests(db, cloud ?? null, { dns, log })
+      .catch((e) => log(`template test error: ${e instanceof Error ? e.message : e}`))
+      .finally(() => (testing = null));
+  };
+  const testTimer = setInterval(testNext, 5_000);
   log(cloud ? "started, creating real servers" : "started");
 
   return {
@@ -115,8 +124,10 @@ export async function startWorker(opts: WorkerOptions = {}) {
       clearInterval(heartbeat);
       clearInterval(billingTimer);
       clearInterval(tidyTimer);
+      clearInterval(testTimer);
       await billing;
       await tidying;
+      await testing;
       await relayLoop;
       await worker.close();
       await queue.close();

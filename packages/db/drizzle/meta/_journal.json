@@ -99,6 +99,13 @@
       "when": 1797874327894,
       "tag": "0013_peaceful_silverclaw",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797876326970,
+      "tag": "0014_mute_scarlet_spider",
+      "breakpoints": true
     }
   ]
 }

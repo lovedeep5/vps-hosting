@@ -55,6 +55,29 @@ export interface TemplateCheck {
 
 export type TemplateStatus = "draft" | "tested" | "published" | "retired";
 
+/** A run of the automatic test: a throwaway server, the app installed, checked over https, memory measured. */
+export interface TemplateTest {
+  id: string;
+  status: "queued" | "running" | "passed" | "failed";
+  steps: { label: string; state: import("./instances.ts").StepState }[];
+  /** while queued: why it has not started */
+  note?: string;
+  error?: string;
+  /** no real server was used */
+  simulated?: boolean;
+  result?: {
+    secondsToHealthy: number;
+    memoryTotalMb: number;
+    memoryAvailableMb: number;
+    swapUsedMb: number;
+    diskFreeGb: number;
+    /** the plan the test ran on */
+    size: string;
+  };
+  startedAt?: string;
+  finishedAt?: string;
+}
+
 export interface TemplateVersion {
   id: string;
   number: number;
@@ -64,6 +87,8 @@ export interface TemplateVersion {
   updatedAt: string;
   /** who saved it last */
   by: string;
+  /** the newest test of this version */
+  test?: TemplateTest;
 }
 
 export interface AdminAppDetail {

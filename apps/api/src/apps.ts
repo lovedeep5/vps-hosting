@@ -2,10 +2,10 @@
 // Rules for templates and visibility are in @vps/templates, shared with the web mocks.
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply } from "fastify";
-import { and, asc, auditLog, catalogApps, desc, eq, instances, isNull, sqlTag, templateVersions, users, type Db } from "@vps/db";
+import { and, asc, auditLog, catalogApps, desc, eq, inArray, instances, isNull, sqlTag, templateTests, templateVersions, users, type Db } from "@vps/db";
 import { appFields, BUILTIN, checkTemplate, customerCatalog, movesFrom, templateFromCommand } from "@vps/templates";
 import { startingApps } from "@vps/types/seed";
-import type { AdminApp, AdminAppDetail, CatalogApp, TemplateInfo, TemplateStatus } from "@vps/types";
+import type { AdminApp, AdminAppDetail, CatalogApp, TemplateInfo, TemplateStatus, TemplateTest } from "@vps/types";
 import { requireStaff } from "./auth.ts";
 import { loadPricing } from "./catalog.ts";
 import { pgError } from "./sales.ts";
@@ -105,6 +105,9 @@ export async function orderableApp(db: Db, appId: string) {
   return row ? { ...row.app, templateVersionId: row.templateVersionId } : null;
 }
 
+/** The steps of a template test, in order (apps/worker/src/template-test.ts fills them in). */
+const TEST_STEPS = ["Creating a server", "Installing Docker and the agent", "Installing the app", "Checking it answers over https", "Measuring memory", "Removing the server"];
+
 const err = (error: string) => ({ error });
 const fail = (reply: FastifyReply, code: number, error: string) => reply.code(code).send(err(error));
 const textOf = (body: unknown) => {
@@ -132,6 +135,18 @@ export function appRoutes(api: FastifyInstance, db: Db) {
       .leftJoin(users, eq(users.id, templateVersions.by))
       .where(eq(templateVersions.appId, appId))
       .orderBy(desc(templateVersions.number));
+    const tests = await db.select().from(templateTests).where(eq(templateTests.appId, appId)).orderBy(desc(templateTests.createdAt));
+    const testOf = (t: typeof templateTests.$inferSelect): TemplateTest => ({
+      id: t.id,
+      status: t.status,
+      steps: t.steps,
+      note: t.note ?? undefined,
+      error: t.error ?? undefined,
+      simulated: t.simulated || undefined,
+      result: t.result ?? undefined,
+      startedAt: t.startedAt?.toISOString(),
+      finishedAt: t.finishedAt?.toISOString(),
+    });
     return {
       app,
       versions: rows.map(({ v, name, email }) => ({
@@ -141,6 +156,7 @@ export function appRoutes(api: FastifyInstance, db: Db) {
         text: v.text,
         updatedAt: v.updatedAt.toISOString(),
         by: v.by === "system" ? "Shipped with the platform" : name || email || v.by,
+        test: tests.filter((t) => t.versionId === v.id).map(testOf)[0],
       })),
     };
   }
@@ -237,11 +253,29 @@ export function appRoutes(api: FastifyInstance, db: Db) {
     return "appId" in done ? detail(done.appId!) : fail(reply, done.code, done.error);
   });
 
+  /** Installs the version on a throwaway server and checks it. The worker runs it; a pass marks a draft tested. */
+  api.post<{ Params: { id: string } }>("/admin/versions/:id/test", staff, async (req, reply) => {
+    const done = await db.transaction(async (tx) => {
+      const v = await versionOf(tx, req.params.id);
+      if (!v) return { code: 404, error: "That version does not exist." };
+      if (v.status === "retired") return { code: 409, error: "A retired version cannot be tested." };
+      if (!checkTemplate(v.text).info) return { code: 409, error: firstError(v.text) ?? "The template does not pass the checks." };
+      const [busy] = await tx.select({ id: templateTests.id }).from(templateTests).where(and(eq(templateTests.versionId, v.id), inArray(templateTests.status, ["queued", "running"])));
+      if (busy) return { code: 409, error: "This version is already being tested." };
+      const steps = TEST_STEPS.map((label) => ({ label, state: "pending" as const }));
+      await tx.insert(templateTests).values({ id: `tt_${randomUUID()}`, versionId: v.id, appId: v.appId, steps, createdBy: req.caller.userId });
+      await log(tx, req.caller.userId, "template.test", v.appId, `version ${v.number}`);
+      return { appId: v.appId };
+    });
+    return "appId" in done ? detail(done.appId!) : fail(reply, done.code, done.error);
+  });
+
   api.post<{ Params: { id: string }; Body: { status?: TemplateStatus } }>("/admin/versions/:id/status", staff, async (req, reply) => {
     const to = req.body?.status;
     const done = await db.transaction(async (tx) => {
       const v = await versionOf(tx, req.params.id);
       if (!v) return { code: 404, error: "That version does not exist." };
+      if (to === "tested") return { code: 409, error: "A version is marked tested by running its test." };
       if (!to || !movesFrom(v.status).includes(to)) return { code: 409, error: `A ${v.status} version cannot be marked ${to}.` };
       const check = checkTemplate(v.text);
       if (to !== "retired" && !check.info) return { code: 409, error: firstError(v.text) ?? "The template does not pass the checks." };

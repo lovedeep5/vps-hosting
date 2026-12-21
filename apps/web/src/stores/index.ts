@@ -421,6 +421,7 @@ export const templateActions = {
   create: async (text: string) => putApp(await adminApi.createApp(text)),
   draft: async (appId: string, text: string) => putApp(await adminApi.newVersion(appId, text)),
   save: async (_appId: string, versionId: string, text: string) => putApp(await adminApi.saveVersion(versionId, text)),
+  test: async (_appId: string, versionId: string) => putApp(await adminApi.testVersion(versionId)),
   setStatus: async (_appId: string, versionId: string, status: TemplateStatus) => putApp(await adminApi.setVersionStatus(versionId, status)),
 };
 

@@ -1,7 +1,7 @@
 // Mock app templates. Same checks and publishing rules as the API (@vps/templates), kept in memory. Only api/ and
 // the other mocks import this.
 import { appFields, BUILTIN, checkTemplate, customerCatalog, movesFrom } from "@vps/templates";
-import type { AdminApp, AdminAppDetail, CatalogApp, TemplateStatus, TemplateVersion } from "@vps/types";
+import type { AdminApp, AdminAppDetail, CatalogApp, TemplateStatus, TemplateTest, TemplateVersion } from "@vps/types";
 import { getAdminDb } from "./admin";
 import { NotFound } from "./db";
 
@@ -44,9 +44,40 @@ function find(now: number, id: string) {
   return { app, apps, versions: store.get(id) ?? [], store };
 }
 
+const STEPS = ["Creating a server", "Installing Docker and the agent", "Installing the app", "Checking it answers over https", "Measuring memory", "Removing the server"];
+/** A made-up test: it takes 18 seconds, one step each three, then passes. */
+const TEST_SECONDS = 18;
+const tests = new Map<string, number>();
+
+function testOf(now: number, v: TemplateVersion): TemplateTest | undefined {
+  const began = tests.get(v.id);
+  if (began === undefined) return undefined;
+  const seconds = Math.max(0, (now - began) / 1000);
+  const done = seconds >= TEST_SECONDS;
+  const at = Math.min(STEPS.length, Math.floor(seconds / 3));
+  if (done && v.status === "draft") v.status = "tested";
+  return {
+    id: `tt_${v.id}`,
+    status: done ? "passed" : "running",
+    simulated: true,
+    steps: STEPS.map((label, i) => ({ label, state: i < at ? "done" : i === at ? "running" : "pending" })),
+    startedAt: new Date(began).toISOString(),
+    ...(done ? { finishedAt: new Date(began + TEST_SECONDS * 1000).toISOString(), result: { secondsToHealthy: 142, memoryTotalMb: 962, memoryAvailableMb: 318, swapUsedMb: 0, diskFreeGb: 19, size: "1gb" } } : {}),
+  };
+}
+
 export function detail(now: number, id: string): AdminAppDetail {
   const { app, versions } = find(now, id);
-  return structuredClone({ app, versions: [...versions].reverse() });
+  return structuredClone({ app, versions: [...versions].reverse().map((v) => ({ ...v, test: testOf(now, v) })) });
+}
+
+export function testVersion(now: number, id: string): AdminAppDetail {
+  const { v, appId } = version(now, id);
+  if (v.status === "retired") throw new Error("A retired version cannot be tested.");
+  const running = testOf(now, v);
+  if (running?.status === "running") throw new Error("This version is being tested already.");
+  tests.set(v.id, now);
+  return detail(now, appId);
 }
 
 export function setEnabled(now: number, id: string, enabled: boolean): AdminApp[] {
@@ -106,6 +137,8 @@ export function saveVersion(now: number, id: string, text: string): AdminAppDeta
 
 export function setStatus(now: number, id: string, to: TemplateStatus): AdminAppDetail {
   const { v, appId, versions } = version(now, id);
+  testOf(now, v);
+  if (to === "tested") throw new Error("A version is marked tested by running its test.");
   if (!movesFrom(v.status).includes(to)) throw new Error(`A ${v.status} version cannot be marked ${to}.`);
   const info = checkTemplate(v.text).info;
   if (to !== "retired" && !info) throw new Error(firstError(v.text) ?? "The template does not pass the checks.");

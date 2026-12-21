@@ -122,17 +122,28 @@ function Row({ appId, v }: { appId: string; v: TemplateVersion }) {
     await templateActions.setStatus(appId, v.id, to);
     toast(`Version ${v.number} is ${to}.`);
   };
+  const t = v.test;
+  const testing = t?.status === "queued" || t?.status === "running";
   const test = () => {
     setBusy(true);
-    move("tested")
+    templateActions
+      .test(appId, v.id)
       .catch((e) => toast(errText(e), "bad"))
       .finally(() => setBusy(false));
   };
+  // while a test runs the page asks again
+  const reload = useAdminApp((s) => s.load);
+  useEffect(() => {
+    if (!testing) return;
+    const timer = setInterval(() => void reload(appId), 5000);
+    return () => clearInterval(timer);
+  }, [testing, reload, appId]);
   return (
     <tr className="hover:bg-raised">
       <td className={`${td} font-mono`}>{v.number}</td>
       <td className={td}>
         <StatusTag tone={tone} text={text} />
+        {t && <TestInfo t={t} />}
       </td>
       <td className={td}>{longDate(v.updatedAt)}</td>
       <td className={cn(td, "text-dim")}>{v.by}</td>
@@ -141,9 +152,9 @@ function Row({ appId, v }: { appId: string; v: TemplateVersion }) {
           <Link href={`/admin/catalog/${appId}/${v.number}`} className={buttonVariants({ variant: "ghost", size: "sm" })}>
             {v.status === "draft" ? "Edit" : "View"}
           </Link>
-          {v.status === "draft" && (
-            <Button variant="ghost" size="sm" disabled={busy} onClick={test}>
-              Mark tested
+          {v.status !== "retired" && (
+            <Button variant="ghost" size="sm" disabled={busy || testing} onClick={test}>
+              {testing ? "Testing" : t ? "Test again" : "Run test"}
             </Button>
           )}
           {v.status === "tested" && (
@@ -172,5 +183,23 @@ function Row({ appId, v }: { appId: string; v: TemplateVersion }) {
         </ConfirmDialog>
       </td>
     </tr>
+  );
+}
+
+/** What the newest test of a version found, under its status. */
+function TestInfo({ t }: { t: NonNullable<TemplateVersion["test"]> }) {
+  const r = t.result;
+  const step = t.steps.find((s) => s.state === "running");
+  return (
+    <div className="mt-2 max-w-[340px] text-[13px] leading-snug text-dim">
+      {t.simulated && <p className="caps text-warn">Simulated, no server used</p>}
+      {(t.status === "queued" || t.status === "running") && <p>{t.note ?? (step ? `${step.label}…` : "Waiting to start.")}</p>}
+      {t.status === "failed" && <p className="text-bad">{t.error ?? "The test failed."}</p>}
+      {r && (
+        <p>
+          Passed on {r.size.toUpperCase()}. Answered after {Math.floor(r.secondsToHealthy / 60)} min {r.secondsToHealthy % 60} s. {r.memoryAvailableMb} of {r.memoryTotalMb} MB memory free, {r.swapUsedMb} MB swap used, {r.diskFreeGb} GB disk free.
+        </p>
+      )}
+    </div>
   );
 }

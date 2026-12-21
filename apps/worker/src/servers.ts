@@ -2,7 +2,7 @@
 // and data expiry only change the database; the reconcile loop here notices and removes the server, so every path is
 // covered and a failed delete is simply tried again.
 import { randomBytes } from "node:crypto";
-import { and, eq, inArray, instanceJobs, instances, isNull, lt, ne, plans, servers, settings, sqlTag, type Db } from "@vps/db";
+import { and, eq, inArray, instanceJobs, instances, isNull, lt, ne, plans, servers, settings, sqlTag, templateTests, type Db } from "@vps/db";
 import { address, type AddressOptions } from "./address.ts";
 import { lifecycle } from "./lifecycle.ts";
 import type { Dns } from "./cloudflare.ts";
@@ -174,8 +174,11 @@ export async function reconcile(db: Db, cloud: Cloud, opts: Options & AddressOpt
     .from(servers)
     .leftJoin(instances, eq(instances.id, servers.instanceId))
     .where(and(ne(servers.status, "deleted"), opts.only ? inArray(servers.instanceId, opts.only) : undefined));
+  // a template test's server belongs to the test while it is queued or running
+  const testing = new Set((await db.select({ id: templateTests.id }).from(templateTests).where(inArray(templateTests.status, ["queued", "running"]))).map((t) => `test_${t.id}`));
   for (const { s, status, deletedAt } of rows) {
     if (status !== null && !deletedAt && status !== "failed") continue;
+    if (testing.has(s.instanceId)) continue;
     try {
       // the name goes first: it must never point at an address that is no longer ours
       if (s.dnsRecordId) await removeName(db, opts.dns, s.id, s.hostname, s.dnsRecordId);

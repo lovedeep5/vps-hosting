@@ -102,7 +102,7 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [ ] Before real customers: ports 25, 465 and 587 are blocked on DigitalOcean (2525 works); explain this where apps ask for email settings
 - [x] 3.5 Real servers: restart, stop and start, pause and resume for an unpaid bill, and failure handling. Done 2026-12-21 and checked on real 1 GB droplets (stop 36 s, start 32 s, restart 24 s, unpaid-bill pause and payment, a forced failure ending in a retry and in a refund with the server and DNS name removed). Health after the app is running is not watched yet (Phase 4)
 - [ ] Admin > Instances is still on mock data: staff cannot yet retry, delete or see the agent's last error per instance (Servers on the Providers page shows it)
-- 3.6 Automatic template test: throwaway server, install, health, memory measurement, backup, restore, upgrade
+- [x] 3.6 Automatic template test: throwaway server, install, https health, memory measurement with swap; a pass marks a draft tested, "Mark tested" is gone. Backup, restore and upgrade tests join in Phase 4. Done 2026-12-22. Real runs on 1 GB: Uptime Kuma passed (answered in 42 s, 453 MB free), n8n passed (218 s, 197 MB free, 152 MB swap); servers and names removed each time. A test server whose agent never checks in fails and is removed
 
 **Phase 4: Instances**
 - 4.1 Instances list page

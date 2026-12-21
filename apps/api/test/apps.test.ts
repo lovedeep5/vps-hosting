@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { after, before, test } from "node:test";
-import { auditLog, catalogApps, connect, eq, instances, runMigrations, templateVersions } from "@vps/db";
+import { auditLog, catalogApps, connect, eq, instances, runMigrations, templateTests, templateVersions } from "@vps/db";
 import { N8N, UPTIME_KUMA } from "@vps/templates";
 import type { EnvVar, AdminApp, AdminAppDetail, CatalogApp, CreateInstanceResult, TemplateCheck } from "@vps/types";
 import { seedApps } from "../src/apps.ts";
@@ -42,6 +42,9 @@ const order = (appId: string, name: string) => ({ appId, size: "1gb", region: "u
 const shown = async () => (await call<CatalogApp[]>("GET", "/apps", undefined, false)).body.find((a) => a.id === id);
 const move = (versionId: string, status: string) => call<AdminAppDetail & { error?: string }>("POST", `/admin/versions/${versionId}/status`, { status });
 
+/** What the worker does when a test passes. */
+const passTest = (versionId: string) => db.update(templateVersions).set({ status: "tested" }).where(eq(templateVersions.id, versionId));
+
 before(async () => {
   await runMigrations(DATABASE_URL);
   await seedDatabase(db);
@@ -51,6 +54,7 @@ before(async () => {
 
 after(async () => {
   await sql`delete from checkout_sessions where org_id = ${`org_apps_${run}`}`;
+  await db.delete(templateTests).where(eq(templateTests.appId, id));
   await db.delete(templateVersions).where(eq(templateVersions.appId, id));
   await db.delete(auditLog).where(eq(auditLog.targetId, id));
   await db.delete(instances).where(eq(instances.appId, id));
@@ -98,7 +102,13 @@ test("paste, check, test, publish, order; a newer version leaves the old order a
   const v1 = made.body.versions[0];
   assert.equal(await shown(), undefined, "a half-made app is not shown to customers");
   assert.equal((await move(v1.id, "published")).status, 409, "not before it is tested");
-  assert.equal((await move(v1.id, "tested")).status, 200);
+  assert.equal((await move(v1.id, "tested")).status, 409, "only a test marks a version tested");
+  assert.equal((await call("POST", `/admin/versions/${v1.id}/test`, undefined, false)).status, 403, "staff only");
+  const queued = await call<AdminAppDetail>("POST", `/admin/versions/${v1.id}/test`);
+  assert.equal(queued.status, 200, JSON.stringify(queued.body));
+  assert.deepEqual([queued.body.versions[0].test?.status, queued.body.versions[0].test?.steps.length], ["queued", 6]);
+  assert.equal((await call("POST", `/admin/versions/${v1.id}/test`)).status, 409, "one at a time");
+  await passTest(v1.id);
   assert.equal((await call("PUT", `/admin/versions/${v1.id}`, { text: template("1.0.1") })).status, 409, "only a draft changes");
   assert.equal((await move(v1.id, "published")).status, 200);
   assert.equal((await shown()), undefined, "published but still switched off");
@@ -117,7 +127,7 @@ test("paste, check, test, publish, order; a newer version leaves the old order a
   const v2 = next.body.versions[0];
   assert.deepEqual([v2.number, v2.status, next.body.app.published], [2, "draft", 1]);
   assert.match((await call("PUT", `/admin/versions/${v2.id}`, { text: UPTIME_KUMA })).body.error ?? "", /x-app.id/);
-  await move(v2.id, "tested");
+  await passTest(v2.id);
   const after_ = await move(v2.id, "published");
   assert.deepEqual(after_.body.versions.map((v) => v.status), ["published", "retired"]);
   assert.equal((await shown())?.version, "2.0.0");
@@ -125,14 +135,14 @@ test("paste, check, test, publish, order; a newer version leaves the old order a
 
   // a licence that no longer allows selling takes it off sale
   const v3 = (await call<AdminAppDetail>("POST", `/admin/apps/${id}/versions`, { text: template("3.0.0", "pending") })).body.versions[0];
-  await move(v3.id, "tested");
+  await passTest(v3.id);
   const off = await move(v3.id, "published");
   assert.equal(off.body.app.enabled, false);
   assert.equal((await shown())?.available, false);
   assert.equal((await call("POST", "/instances", order(id, `b-${run.slice(-8)}`), false)).status, 400);
 
   const logged = await db.select().from(auditLog).where(eq(auditLog.targetId, id));
-  for (const action of ["app.create", "app.enable", "template.tested", "template.published", "template.draft"]) assert.ok(logged.some((l) => l.action === action), action);
+  for (const action of ["app.create", "app.enable", "template.test", "template.published", "template.draft"]) assert.ok(logged.some((l) => l.action === action), action);
   assert.equal(((await call<AdminApp[]>("GET", "/admin/apps")).body.find((a) => a.id === id))?.installs, 1);
 });
 
