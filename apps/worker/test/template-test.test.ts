@@ -1,7 +1,7 @@
 // The automatic template test, against pretend providers. Needs Postgres.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { catalogApps, connect, eq, inArray, auditLog, runMigrations, servers, settings, templateTests, templateVersions } from "@vps/db";
+import { catalogApps, connect, plans, eq, inArray, auditLog, runMigrations, servers, settings, templateTests, templateVersions } from "@vps/db";
 import { UPTIME_KUMA } from "@vps/templates";
 import type { Dns } from "../src/cloudflare.ts";
 import { reconcile, type Cloud } from "../src/servers.ts";
@@ -15,6 +15,7 @@ const KEY = "test-secrets-key-of-at-least-32-characters";
 process.env.SECRETS_KEY = KEY;
 const ids: string[] = [];
 let n = 0;
+let addedPlan = false;
 
 function pretend() {
   const created: string[] = [];
@@ -44,6 +45,7 @@ const look = async (id: string, versionId: string) => ({
 
 before(async () => {
   await runMigrations(DATABASE_URL);
+  addedPlan = (await db.insert(plans).values({ size: "1gb", name: "1 GB", cpu: 1, memoryGb: 1, diskGb: 25 }).onConflictDoNothing().returning()).length > 0;
   await db.insert(catalogApps).values({ id: appId, name: "Test", version: "1", minSize: "1gb", enabled: false });
   await db.delete(settings).where(eq(settings.key, "servers"));
 });
@@ -53,6 +55,7 @@ after(async () => {
   await db.delete(templateVersions).where(eq(templateVersions.appId, appId));
   await db.delete(auditLog).where(eq(auditLog.targetId, appId));
   await db.delete(catalogApps).where(eq(catalogApps.id, appId));
+  if (addedPlan) await db.delete(plans).where(eq(plans.size, "1gb"));
   await sql.end();
 });
 
