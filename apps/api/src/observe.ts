@@ -10,6 +10,8 @@ const err = (message: string) => ({ error: message });
 const FRESH_MS = 15_000;
 /** How long a request for logs waits for the server (it checks in every 20 seconds). */
 const WAIT_MS = 35_000;
+/** Samples older than this no longer describe the server. */
+const STALE_MS = 3 * 60_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function observeRoutes(api: FastifyInstance, db: Db, secretsKey = process.env.SECRETS_KEY, waitMs = WAIT_MS) {
@@ -21,7 +23,9 @@ export function observeRoutes(api: FastifyInstance, db: Db, secretsKey = process
     if (!i) return reply.code(404).send(err("That instance does not exist."));
     const since = new Date(Date.now() - 24 * 3600_000);
     const rows = await db.select().from(instanceMetrics).where(and(eq(instanceMetrics.instanceId, i.id), gt(instanceMetrics.at, since))).orderBy(desc(instanceMetrics.at));
-    const machine = rows.find((r) => r.memoryTotalMb !== null);
+    const latest = rows.find((r) => r.memoryTotalMb !== null);
+    // the server stopped reporting: show nothing running rather than its last numbers
+    const machine = latest && Date.now() - latest.at.getTime() < STALE_MS ? latest : undefined;
     const [plan] = await db.select().from(plans).where(eq(plans.size, i.size));
     // per hour, oldest first: the share of health checks that were answered
     const hours = Array.from({ length: 24 }, (_, n) => {
@@ -35,8 +39,8 @@ export function observeRoutes(api: FastifyInstance, db: Db, secretsKey = process
       cpuCores: plan?.cpu ?? 1,
       memoryUsedGb: Math.round(((machine?.memoryUsedMb ?? 0) / 1024) * 10) / 10,
       memoryTotalGb: plan?.memoryGb ?? 0,
-      diskUsedGb: machine?.diskUsedGb ?? 0,
-      diskTotalGb: machine?.diskTotalGb ?? plan?.diskGb ?? 0,
+      diskUsedGb: latest?.diskUsedGb ?? 0,
+      diskTotalGb: latest?.diskTotalGb ?? plan?.diskGb ?? 0,
       answered24h: hours,
       responseMs: times.length ? times[Math.floor(times.length / 2)] : 0,
     };

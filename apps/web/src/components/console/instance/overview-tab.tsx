@@ -6,13 +6,19 @@ import { CellReveal, EASE_OUT } from "@/components/motion";
 import { Skeleton } from "@/components/ui/skeleton";
 import { dayTime, longDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { IDLE, useMetrics } from "@/stores";
+import { IDLE, ORDERS_ONLY, useMetrics } from "@/stores";
 import type { Instance, InstanceMetrics } from "@vps/types";
 
 export function OverviewTab({ i, now }: { i: Instance; now: number | null }) {
   const entry = useMetrics((s) => s.byKey[i.id] ?? IDLE);
   const load = useMetrics((s) => s.load);
   useEffect(() => void load(i.id), [load, i.id, i.status]);
+  // real servers change on their own: look again every 30 seconds while this is open
+  useEffect(() => {
+    if (!ORDERS_ONLY) return;
+    const t = setInterval(() => void load(i.id), 30_000);
+    return () => clearInterval(t);
+  }, [load, i.id]);
   const m = entry.data;
 
   return (

@@ -42,6 +42,11 @@ export function InstancePage({ id }: { id: string }) {
   const entry = useInstance((s) => s.byKey[id] ?? IDLE);
   const load = useInstance((s) => s.load);
   useEffect(() => void load(id), [load, id]);
+  useEffect(() => {
+    if (!ORDERS_ONLY) return;
+    const t = setInterval(() => void load(id), 30_000);
+    return () => clearInterval(t);
+  }, [load, id]);
 
   const back = (
     <Link href={`${BASE}/instances`} className="caps mb-6 inline-flex items-center gap-2 text-dim transition-colors hover:text-paper">
