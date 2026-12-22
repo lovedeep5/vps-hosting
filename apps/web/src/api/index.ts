@@ -156,7 +156,7 @@ export const instancesApi = {
     MOCK_LIVE ? mock(({ now }) => db.refundInstance(db.getDb(now), id)) : http<{ ok: true }>(`/instances/${enc(id)}/refund`, { method: "POST" }).then(() => undefined),
 
   metrics: (id: string): Promise<InstanceMetrics> =>
-    USE_MOCKS
+    MOCK_LIVE
       ? mock(({ now }) => {
           const m = db.metrics(db.getDb(now), id);
           // paused for payment: nothing is serving
@@ -166,7 +166,7 @@ export const instancesApi = {
       : http(`/instances/${enc(id)}/metrics`),
 
   logs: (id: string): Promise<LogLine[]> =>
-    USE_MOCKS ? mock(({ now }) => db.logs(db.getDb(now), now, id)) : http(`/instances/${enc(id)}/logs`),
+    MOCK_LIVE ? mock(({ now }) => db.logs(db.getDb(now), now, id)) : http(`/instances/${enc(id)}/logs`),
 };
 
 export const backupsApi = {
