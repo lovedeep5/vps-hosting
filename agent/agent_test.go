@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRegistersOnceThenAppliesWhatItIsTold(t *testing.T) {
@@ -171,5 +172,55 @@ func TestMemoryIsReadFromMeminfo(t *testing.T) {
 	total, available, swap := memory("MemTotal:  984064 kB\nMemAvailable:  583680 kB\nSwapTotal: 1572860 kB\nSwapFree: 1571836 kB\n")
 	if total != 961 || available != 570 || swap != 1 {
 		t.Fatal(total, available, swap)
+	}
+}
+
+func TestCPUAndDockerUnits(t *testing.T) {
+	busy, total := cpuTimes("cpu  100 0 50 800 50 0 0 0 0 0\ncpu0 1 2 3")
+	if busy != 150 || total != 1000 {
+		t.Fatal(busy, total)
+	}
+	for in, want := range map[string]int{"123.4MiB / 960MiB": 123, "1.5GiB / 2GiB": 1536, "2048KiB / 1GiB": 2} {
+		if got := megabytes(in); got != want {
+			t.Fatal(in, got, want)
+		}
+	}
+}
+
+func TestSendsContainersAndAnswersALogRequestOnce(t *testing.T) {
+	var last report
+	var uploads []map[string]any
+	request := "ask1"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/agent/heartbeat":
+			json.NewDecoder(r.Body).Decode(&last)
+			json.NewEncoder(w).Encode(heartbeatReply{IntervalSeconds: 5, LogsRequest: request})
+		case "/agent/logs":
+			var b map[string]any
+			json.NewDecoder(r.Body).Decode(&b)
+			uploads = append(uploads, b)
+			json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+		}
+	}))
+	defer server.Close()
+	a := newAgent(server.URL, "", t.TempDir(), t.TempDir())
+	a.token = "t"
+	a.stats = func() Stats { return Stats{} }
+	a.containers = func(context.Context) []Container {
+		return []Container{{Name: "app-app-1", State: "running", MemoryMb: 80}}
+	}
+	a.logTail = func(_ context.Context, name string) string { return "2026-12-23T10:00:00Z hello from " + name }
+	for i := 0; i < 2; i++ {
+		if _, err := a.step(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if len(last.Containers) != 1 || last.Containers[0].MemoryMb != 80 {
+		t.Fatal("containers not reported:", last.Containers)
+	}
+	if len(uploads) != 1 || uploads[0]["requestId"] != "ask1" {
+		t.Fatal("expected one upload for ask1, got", uploads)
 	}
 }

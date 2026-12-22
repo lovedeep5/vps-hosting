@@ -177,8 +177,8 @@ function Ready({ i }: { i: Instance }) {
         </div>
 
         <div role="tabpanel">
-          {ORDERS_ONLY && tab !== "settings" && tab !== "env" ? (
-            <NoServer i={i} what={tab === "overview" ? undefined : TABS.find((t) => t.id === tab)?.label} />
+          {ORDERS_ONLY && (tab === "backups" || tab === "domains") ? (
+            <NoServer i={i} what={TABS.find((t) => t.id === tab)?.label} />
           ) : (
             <>
               {tab === "overview" && <OverviewTab i={i} now={now} />}

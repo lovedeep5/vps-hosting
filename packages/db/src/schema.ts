@@ -233,6 +233,9 @@ export const instances = pgTable(
     months: integer("months").notNull(),
     status: text("status").notNull().default("ordered"),
     health: text("health").notNull().default("unknown"),
+    /** checks in a row that failed; three make the health "down" (apps/worker/src/health.ts) */
+    healthFailures: integer("health_failures").notNull().default(0),
+    downSince: timestamp("down_since", { withTimezone: true }),
     /** empty until a server exists */
     ipv4: text("ipv4").notNull().default(""),
     /** the server option we picked and what it costs us per month (never shown to customers) */
@@ -437,7 +440,14 @@ export const servers = pgTable(
     agentTokenHash: text("agent_token_hash"),
     agentVersion: text("agent_version"),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
-    stats: jsonb("stats").$type<{ memoryTotalMb: number; memoryAvailableMb: number; swapUsedMb: number; diskTotalGb: number; diskFreeGb: number }>(),
+    stats: jsonb("stats").$type<{ memoryTotalMb: number; memoryAvailableMb: number; swapUsedMb: number; diskTotalGb: number; diskFreeGb: number; cpuPercent?: number }>(),
+    /** the containers on the server as the agent last saw them */
+    containers: jsonb("containers").$type<{ name: string; state: string; memoryMb?: number }[]>(),
+    /** logs are pulled: the API asks (logsRequestId), the next heartbeat tells the agent, which uploads them (sealed, short-lived) */
+    logsRequestId: text("logs_request_id"),
+    logsFor: text("logs_for"),
+    logs: text("logs"),
+    logsAt: timestamp("logs_at", { withTimezone: true }),
     /** what the agent should be running; null = nothing yet */
     desired: jsonb("desired").$type<{ revision: string; compose: string; stopped?: boolean; restart?: number }>(),
     appliedRevision: text("applied_revision"),
@@ -469,3 +479,21 @@ export const templateTests = pgTable(
   (t) => [index("template_tests_version_idx").on(t.versionId)],
 );
 
+
+/** One sample a minute per instance, kept 24 hours. The agent fills the machine columns, the worker's health check the answer ones. */
+export const instanceMetrics = pgTable(
+  "instance_metrics",
+  {
+    instanceId: text("instance_id").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    cpuPercent: integer("cpu_percent"),
+    memoryUsedMb: integer("memory_used_mb"),
+    memoryTotalMb: integer("memory_total_mb"),
+    diskUsedGb: integer("disk_used_gb"),
+    diskTotalGb: integer("disk_total_gb"),
+    responseMs: integer("response_ms"),
+    /** the health check answered */
+    up: boolean("up"),
+  },
+  (t) => [primaryKey({ columns: [t.instanceId, t.at] })],
+);

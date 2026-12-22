@@ -1,6 +1,6 @@
 # Phase 4: Instances on real data
 
-Status: draft, waiting for sign-off. Already real: list, detail, stop, start, restart (3.5). Left: the overview, logs and metrics tabs still show mock data, and nobody watches an app after setup.
+Status: approved 2026-12-23, built (no activity-feed entry: the feed is not real yet; the overview shows availability per hour instead of requests). Already real: list, detail, stop, start, restart (3.5). Left: the overview, logs and metrics tabs still show mock data, and nobody watches an app after setup.
 
 ## Steps
 1. **4.1 Health watching.** The agent reports each container's state in every heartbeat. The worker probes the health path over https every minute for running instances. Three failures in a row set `health` to unhealthy and the status to "needs a look"; one success sets it back. Each change is written to the activity feed. Overview shows status, URL, health, last check.

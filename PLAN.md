@@ -104,11 +104,11 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [ ] Admin > Instances is still on mock data: staff cannot yet retry, delete or see the agent's last error per instance (Servers on the Providers page shows it)
 - [x] 3.6 Automatic template test: throwaway server, install, https health, memory measurement with swap; a pass marks a draft tested, "Mark tested" is gone. Backup, restore and upgrade tests join in Phase 4. Done 2026-12-22. Real runs on 1 GB: Uptime Kuma passed (answered in 42 s, 453 MB free), n8n passed (218 s, 197 MB free, 152 MB swap); servers and names removed each time. A test server whose agent never checks in fails and is removed
 
-**Phase 4: Instances**
-- 4.1 Instances list page
-- 4.2 Instance overview (status, URL, health)
-- 4.3 Start, stop, restart
-- 4.4 Logs and metrics
+**Phase 4: Instances** (spec: `docs/specs/phase-4-instances.md`)
+- [x] 4.1 Instances list page (real since Phase 2)
+- [x] 4.2 Instance overview: health watcher (3 misses = down, one answer = healthy) and metrics samples, built 2026-12-23
+- [x] 4.3 Start, stop, restart (real since 3.5)
+- [x] 4.4 Logs (pulled through the agent) and metrics tabs on real data. The overview shows availability per hour, not requests (we do not see the app's traffic). No activity feed entry for down/up yet (the feed is not real)
 
 **Phase 5: Operations**
 - 5.1 Environment variables

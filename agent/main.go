@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const version = "0.3.0"
+const version = "0.4.0"
 
 func env(name, fallback string) string {
 	if v := os.Getenv(name); v != "" {

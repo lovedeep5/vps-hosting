@@ -612,7 +612,6 @@ export function metrics(d: Db, id: string): InstanceMetrics {
   const size = SIZES.find((s) => s.id === i.size)!;
   const h = hash(id);
   const busy = i.status === "running" && i.health !== "down";
-  const scale = 20 + (h % 40);
   return {
     cpuPercent: busy ? 8 + (h % 30) : 0,
     cpuCores: size.cpu,
@@ -620,7 +619,8 @@ export function metrics(d: Db, id: string): InstanceMetrics {
     memoryTotalGb: size.memoryGb,
     diskUsedGb: i.status === "provisioning" ? 2 : 6 + (h % 20),
     diskTotalGb: size.diskGb,
-    requests24h: SHAPE.map((v, n) => (busy || n < 23 ? Math.round(v * scale + ((h >> n) % 9)) : 0)),
+    // a down app missed its checks over the last hours
+    answered24h: SHAPE.map((_, n) => (i.health === "down" && n >= 21 ? 0 : i.status === "running" ? 100 - ((h >> n) % 5 === 0 ? (h >> n) % 7 : 0) : 0)),
     responseMs: 40 + (h % 120),
   };
 }

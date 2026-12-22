@@ -329,6 +329,7 @@ export function ordersRoutes(api: FastifyInstance, db: Db, baseDomain: string) {
         domain: `${i.name}.${baseDomain}`,
         status: i.status as InstanceStatus,
         health: i.health as Instance["health"],
+        downSince: i.downSince?.toISOString(),
         activeJob: job ? { id: job.id, kind: job.kind as JobKind } : undefined,
         monthlyPrice: Math.round(s.price / s.months),
         appVersion: app?.version ?? "",

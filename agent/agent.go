@@ -29,13 +29,23 @@ type Desired struct {
 type heartbeatReply struct {
 	IntervalSeconds int      `json:"intervalSeconds"`
 	Desired         *Desired `json:"desired"`
+	// LogsRequest: the customer wants the logs; answered once per id
+	LogsRequest string `json:"logsRequest"`
+}
+
+// Container is one container on the server.
+type Container struct {
+	Name     string `json:"name"`
+	State    string `json:"state"`
+	MemoryMb int    `json:"memoryMb,omitempty"`
 }
 
 type report struct {
-	Version         string `json:"version"`
-	Stats           Stats  `json:"stats"`
-	AppliedRevision string `json:"appliedRevision,omitempty"`
-	ApplyError      string `json:"applyError,omitempty"`
+	Version         string      `json:"version"`
+	Stats           Stats       `json:"stats"`
+	AppliedRevision string      `json:"appliedRevision,omitempty"`
+	ApplyError      string      `json:"applyError,omitempty"`
+	Containers      []Container `json:"containers"`
 }
 
 const (
@@ -58,6 +68,10 @@ type agent struct {
 	// swapped out in tests
 	compose func(ctx context.Context, dir string, args ...string) error
 	stats   func() Stats
+	// what docker says: containers, and the tail of one container's log
+	containers func(ctx context.Context) []Container
+	logTail    func(ctx context.Context, name string) string
+	logsDone   string
 }
 
 func newAgent(api, registration, stateDir, appDir string) *agent {
@@ -70,6 +84,8 @@ func newAgent(api, registration, stateDir, appDir string) *agent {
 		wake:         make(chan struct{}, 1),
 		compose:      composeRun,
 		stats:        readStats,
+		containers:   dockerContainers,
+		logTail:      dockerLogs,
 	}
 }
 
@@ -83,9 +99,13 @@ func (a *agent) step(ctx context.Context) (time.Duration, error) {
 	a.collect()
 	applied := a.read("applied")
 	var reply heartbeatReply
-	err := a.post(ctx, "/agent/heartbeat", a.token, report{Version: version, Stats: a.stats(), AppliedRevision: applied, ApplyError: a.applyError}, &reply)
+	err := a.post(ctx, "/agent/heartbeat", a.token, report{Version: version, Stats: a.stats(), AppliedRevision: applied, ApplyError: a.applyError, Containers: a.containers(ctx)}, &reply)
 	if err != nil {
 		return retryWait, fmt.Errorf("heartbeat: %w", err)
+	}
+	if reply.LogsRequest != "" && reply.LogsRequest != a.logsDone {
+		a.logsDone = reply.LogsRequest
+		go a.sendLogs(ctx, reply.LogsRequest)
 	}
 	wait := defaultWait
 	if reply.IntervalSeconds > 0 {
@@ -196,6 +216,75 @@ func composeRun(ctx context.Context, dir string, args ...string) error {
 		return fmt.Errorf("%v: %s", err, text)
 	}
 	return nil
+}
+
+// dockerContainers lists every container with its state and memory use.
+func dockerContainers(ctx context.Context) []Container {
+	out, err := exec.CommandContext(ctx, "docker", "ps", "-a", "--format", "{{.Names}}\t{{.State}}").Output()
+	if err != nil {
+		return nil
+	}
+	mem := map[string]int{}
+	if st, err := exec.CommandContext(ctx, "docker", "stats", "--no-stream", "--format", "{{.Name}}\t{{.MemUsage}}").Output(); err == nil {
+		for _, l := range strings.Split(strings.TrimSpace(string(st)), "\n") {
+			if name, use, ok := strings.Cut(l, "\t"); ok {
+				mem[name] = megabytes(use)
+			}
+		}
+	}
+	var list []Container
+	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if name, state, ok := strings.Cut(l, "\t"); ok {
+			list = append(list, Container{Name: name, State: state, MemoryMb: mem[name]})
+		}
+	}
+	return list
+}
+
+// megabytes turns "123.4MiB / 960MiB" into 123.
+func megabytes(use string) int {
+	first, _, _ := strings.Cut(use, "/")
+	first = strings.TrimSpace(first)
+	n, unit := first, ""
+	for i, r := range first {
+		if (r < '0' || r > '9') && r != '.' {
+			n, unit = first[:i], first[i:]
+			break
+		}
+	}
+	v, _ := strconv.ParseFloat(n, 64)
+	switch strings.ToLower(unit) {
+	case "gib", "gb":
+		v *= 1024
+	case "kib", "kb", "b":
+		v /= 1024
+	}
+	return int(v)
+}
+
+func dockerLogs(ctx context.Context, name string) string {
+	out, _ := exec.CommandContext(ctx, "docker", "logs", "--tail", "300", "--timestamps", name).CombinedOutput()
+	if len(out) > 64<<10 {
+		out = out[len(out)-64<<10:]
+	}
+	return string(out)
+}
+
+// sendLogs uploads the tail of every container's log in one go.
+func (a *agent) sendLogs(ctx context.Context, id string) {
+	type one struct {
+		Name string `json:"name"`
+		Text string `json:"text"`
+	}
+	var all []one
+	for _, c := range a.containers(ctx) {
+		all = append(all, one{c.Name, a.logTail(ctx, c.Name)})
+	}
+	var ignore map[string]any
+	if err := a.post(ctx, "/agent/logs", a.token, map[string]any{"requestId": id, "containers": all}, &ignore); err != nil {
+		log.Printf("logs: %v", err)
+		a.logsDone = "" // asked for again at the next check-in
+	}
 }
 
 func (a *agent) read(name string) string {

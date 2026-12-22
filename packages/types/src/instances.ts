@@ -132,9 +132,9 @@ export interface InstanceMetrics {
   memoryTotalGb: number;
   diskUsedGb: number;
   diskTotalGb: number;
-  /** requests per hour over the last 24 h, oldest first */
-  requests24h: number[];
-  /** median response time, ms */
+  /** share of the health checks that were answered, per hour over the last 24 h (0 to 100), oldest first */
+  answered24h: number[];
+  /** median response time of the health check, ms */
   responseMs: number;
 }
 

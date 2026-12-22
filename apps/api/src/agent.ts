@@ -4,7 +4,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { and, eq, instanceJobs, instances, isNull, ne, servers, unseal, type Db } from "@vps/db";
+import { and, eq, instanceJobs, instanceMetrics, instances, isNull, ne, seal, servers, unseal, type Db } from "@vps/db";
+import type { LogLine } from "@vps/types";
 import type { ServerOverview } from "@vps/types";
 
 const INTERVAL_SECONDS = 20;
@@ -24,7 +25,29 @@ const STATS = ["memoryTotalMb", "memoryAvailableMb", "swapUsedMb", "diskTotalGb"
 function readStats(value: unknown): Row["stats"] {
   const s = value as Record<string, unknown> | null | undefined;
   if (!s || !STATS.every((k) => Number.isFinite(s[k]))) return null;
-  return Object.fromEntries(STATS.map((k) => [k, Math.round(s[k] as number)])) as Row["stats"];
+  const read = Object.fromEntries(STATS.map((k) => [k, Math.round(s[k] as number)])) as NonNullable<Row["stats"]>;
+  if (Number.isFinite(s.cpuPercent)) read.cpuPercent = Math.min(100, Math.max(0, Math.round(s.cpuPercent as number)));
+  return read;
+}
+function readContainers(value: unknown): Row["containers"] {
+  if (!Array.isArray(value)) return null;
+  return value.slice(0, 30).flatMap((c) => (typeof c?.name === "string" && typeof c?.state === "string" ? [{ name: c.name.slice(0, 80), state: c.state.slice(0, 20), ...(Number.isFinite(c.memoryMb) ? { memoryMb: Math.round(c.memoryMb) } : {}) }] : []));
+}
+
+/** Docker's `--timestamps` lines as log lines: "2026-12-23T10:00:00.123Z message". */
+export function parseLogs(containers: { name: string; text: string }[]): LogLine[] {
+  const out: LogLine[] = [];
+  for (const { name, text } of containers) {
+    for (const raw of text.split("\n")) {
+      const m = raw.match(/^(\d{4}-\d\d-\d\dT[\d:.]+Z)\s?(.*)$/);
+      if (!m) continue;
+      // the container is named once a line: "app" and the like are what customers recognise
+      const message = `[${name.replace(/^app-|-1$/g, "")}] ${m[2].replace(/\u001b\[[0-9;]*m/g, "")}`;
+      const level: LogLine["level"] = /\b(error|fatal|panic|exception|failed)\b/i.test(m[2]) ? "error" : /\b(warn|warning|timeout|deprecated)\b/i.test(m[2]) ? "warn" : "info";
+      out.push({ at: new Date(m[1]).toISOString(), level, message: message.slice(0, 2000) });
+    }
+  }
+  return out.filter((l) => !Number.isNaN(Date.parse(l.at))).sort((a, b) => a.at.localeCompare(b.at)).slice(-600);
 }
 const short = (v: unknown, max: number) => (typeof v === "string" && v ? v.slice(0, max) : null);
 
@@ -67,24 +90,44 @@ export function agentRoutes(app: FastifyInstance, db: Db, binary?: string, secre
     return row ?? null;
   }
 
-  app.post<{ Body: { version?: string; stats?: unknown; appliedRevision?: string; applyError?: string } }>("/agent/heartbeat", async (req, reply) => {
+  app.post<{ Body: { version?: string; stats?: unknown; containers?: unknown; appliedRevision?: string; applyError?: string } }>("/agent/heartbeat", async (req, reply) => {
     const server = await caller(req);
     if (!server) return reply.code(401).send({ error: "That token is not valid." });
     const body = req.body ?? {};
+    const stats = readStats(body.stats);
     await db
       .update(servers)
       .set({
         lastSeenAt: new Date(),
         registrationToken: null,
         agentVersion: short(body.version, 40),
-        stats: readStats(body.stats),
+        stats,
+        containers: readContainers(body.containers),
         appliedRevision: short(body.appliedRevision, 200),
         agentError: short(body.applyError, 600),
       })
       .where(eq(servers.id, server.id));
     await moveOn(db, server.instanceId);
+    // one sample a minute for the Metrics tab (test servers have no instance)
+    if (stats && !server.instanceId.startsWith("test_")) {
+      const at = new Date(Math.floor(Date.now() / 60_000) * 60_000);
+      const machine = { cpuPercent: stats.cpuPercent ?? null, memoryUsedMb: stats.memoryTotalMb - stats.memoryAvailableMb, memoryTotalMb: stats.memoryTotalMb, diskUsedGb: stats.diskTotalGb - stats.diskFreeGb, diskTotalGb: stats.diskTotalGb };
+      await db.insert(instanceMetrics).values({ instanceId: server.instanceId, at, ...machine }).onConflictDoUpdate({ target: [instanceMetrics.instanceId, instanceMetrics.at], set: machine });
+    }
     // stored sealed: it holds the app's passwords
     const desired = server.desired ? { ...server.desired, compose: unseal(server.desired.compose, secretsKey) } : null;
-    return { intervalSeconds: INTERVAL_SECONDS, desired };
+    const logsRequest = server.logsRequestId && server.logsFor !== server.logsRequestId ? server.logsRequestId : null;
+    return { intervalSeconds: INTERVAL_SECONDS, desired, logsRequest };
+  });
+
+  app.post<{ Body: { requestId?: string; containers?: { name?: string; text?: string }[] } }>("/agent/logs", async (req, reply) => {
+    const server = await caller(req);
+    if (!server) return reply.code(401).send({ error: "That token is not valid." });
+    const { requestId, containers } = req.body ?? {};
+    if (!requestId || requestId !== server.logsRequestId || !Array.isArray(containers)) return reply.code(400).send({ error: "That is not the logs we asked for." });
+    const lines = parseLogs(containers.map((c) => ({ name: String(c?.name ?? "").slice(0, 80), text: String(c?.text ?? "") })));
+    // sealed: logs can hold passwords; deleted by the worker after a few minutes
+    await db.update(servers).set({ logs: seal(JSON.stringify(lines), secretsKey), logsFor: requestId, logsAt: new Date() }).where(eq(servers.id, server.id));
+    return { ok: true };
   });
 }

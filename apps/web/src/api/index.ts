@@ -161,7 +161,7 @@ export const instancesApi = {
           const m = db.metrics(db.getDb(now), id);
           // paused for payment: nothing is serving
           if (billed(db.findInstance(db.getDb(now), id)).status !== "suspended") return m;
-          return { ...m, cpuPercent: 0, memoryUsedGb: 0, requests24h: m.requests24h.map((v, n) => (n === m.requests24h.length - 1 ? 0 : v)) };
+          return { ...m, cpuPercent: 0, memoryUsedGb: 0, answered24h: m.answered24h.map((v, n) => (n === m.answered24h.length - 1 ? 0 : v)) };
         })
       : http(`/instances/${enc(id)}/metrics`),
 

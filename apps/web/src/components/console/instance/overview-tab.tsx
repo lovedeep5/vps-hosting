@@ -38,10 +38,10 @@ export function OverviewTab({ i, now }: { i: Instance; now: number | null }) {
       <div className="grid grid-cols-[2fr_1fr] border-t border-l border-line max-[1180px]:grid-cols-1">
         <div className="min-w-0 border-r border-b border-line p-6">
           <div className="flex items-baseline justify-between gap-3">
-            <h2 className="text-[17px]">Requests</h2>
-            <span className="label">Last 24 hours{m ? `, median ${m.responseMs} ms` : ""}</span>
+            <h2 className="text-[17px]">Availability</h2>
+            <span className="label">Checks answered, last 24 hours{m && m.responseMs ? `, median ${m.responseMs} ms` : ""}</span>
           </div>
-          {m ? <Bars data={m.requests24h} /> : <Skeleton className="mt-6 h-[180px] w-full" />}
+          {m ? <Bars data={m.answered24h} /> : <Skeleton className="mt-6 h-[180px] w-full" />}
         </div>
         <div className="border-r border-b border-line p-6">
           <h2 className="text-[17px]">Details</h2>
@@ -91,13 +91,13 @@ function Meter({ index, label, value, pct, note }: { index: number; label: strin
   );
 }
 
-function Bars({ data }: { data: InstanceMetrics["requests24h"] }) {
+function Bars({ data }: { data: InstanceMetrics["answered24h"] }) {
   const max = Math.max(1, ...data);
   const W = 720;
   const H = 180;
   const bw = W / data.length;
   return (
-    <svg viewBox={`0 0 ${W} ${H + 22}`} className="mt-6 w-full" role="img" aria-label={`Requests per hour, peak ${max}`}>
+    <svg viewBox={`0 0 ${W} ${H + 22}`} className="mt-6 w-full" role="img" aria-label={`Share of health checks answered per hour, highest ${max} percent`}>
       {[0.5, 1].map((f) => (
         <line key={f} x1={0} x2={W} y1={H - H * f} y2={H - H * f} stroke="var(--line)" strokeDasharray="2 4" />
       ))}

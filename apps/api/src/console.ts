@@ -7,6 +7,7 @@ import { authenticate, requireTeamAdmin, type AuthOptions } from "./auth.ts";
 import { appRoutes } from "./apps.ts";
 import { catalogRoutes } from "./catalog.ts";
 import { envRoutes } from "./env.ts";
+import { observeRoutes } from "./observe.ts";
 import { ordersRoutes } from "./orders.ts";
 import { salesRoutes } from "./sales.ts";
 import { serverRoutes } from "./servers.ts";
@@ -33,6 +34,7 @@ export function consoleRoutes(app: FastifyInstance, db: Db, auth: AuthOptions) {
     salesRoutes(api, db);
     serverRoutes(api, db);
     ordersRoutes(api, db, baseDomain);
+    observeRoutes(api, db);
     envRoutes(api, db, baseDomain);
 
     api.get("/usage/summary", async (): Promise<UsageSummary> => {
