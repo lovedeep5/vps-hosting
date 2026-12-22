@@ -44,7 +44,7 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch(API_URL + path, {
       ...init,
-      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init?.headers },
+      headers: { ...(init?.body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init?.headers },
     });
   } catch {
     throw new ApiError("Could not reach the server.", 503);
