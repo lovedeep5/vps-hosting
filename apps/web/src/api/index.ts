@@ -118,7 +118,7 @@ export const instancesApi = {
 
   /** Restarts the app and resolves with the instance's new state. */
   restart: (id: string): Promise<Instance> =>
-    USE_MOCKS ? mock(({ now }) => db.restartInstance(db.getDb(now), id)) : http(`/instances/${enc(id)}/restart`, { method: "POST" }),
+    MOCK_LIVE ? mock(({ now }) => db.restartInstance(db.getDb(now), id)) : http(`/instances/${enc(id)}/restart`, { method: "POST" }),
 
   /** Backs up, then installs `updateAvailable.to`. Resolves with the job to watch. */
   update: (id: string): Promise<Job> =>
@@ -126,10 +126,10 @@ export const instancesApi = {
 
   /** Stops the app and powers off the server. The server is kept (and billed). Resolves with the job to watch. */
   stop: (id: string): Promise<Job> =>
-    USE_MOCKS ? mock(({ now }) => db.stopInstance(db.getDb(now), now, id)) : http(`/instances/${enc(id)}/stop`, { method: "POST" }),
+    MOCK_LIVE ? mock(({ now }) => db.stopInstance(db.getDb(now), now, id)) : http(`/instances/${enc(id)}/stop`, { method: "POST" }),
 
   start: (id: string): Promise<Job> =>
-    USE_MOCKS ? mock(({ now }) => db.startInstance(db.getDb(now), now, id)) : http(`/instances/${enc(id)}/start`, { method: "POST" }),
+    MOCK_LIVE ? mock(({ now }) => db.startInstance(db.getDb(now), now, id)) : http(`/instances/${enc(id)}/start`, { method: "POST" }),
 
   /** Backs up and moves the app to a server of `size`. The new price applies from the next invoice. */
   resize: async (id: string, size: SizeId): Promise<Job> => {

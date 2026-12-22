@@ -88,7 +88,7 @@ export const useInstances = createResource<
   Instance[],
   {
     restarting: Record<string, boolean>;
-    restart: (id: string) => Promise<void>;
+    restart: (id: string) => Promise<Instance>;
     create: (input: CreateInstanceInput) => Promise<CreateInstanceResult>;
     remove: (id: string) => Promise<void>;
     upsert: (i: Instance) => void;
@@ -103,7 +103,9 @@ export const useInstances = createResource<
   restart: async (id) => {
     set({ restarting: { ...get().restarting, [id]: true } });
     try {
-      get().upsert(await instancesApi.restart(id));
+      const i = await instancesApi.restart(id);
+      get().upsert(i);
+      return i;
     } finally {
       const rest = { ...get().restarting };
       delete rest[id];

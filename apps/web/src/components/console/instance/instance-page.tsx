@@ -206,7 +206,7 @@ function RestartButton({ i }: { i: Instance }) {
       disabled={restarting || !!i.activeJob}
       onClick={() =>
         restart(i.id).then(
-          () => toast(`${i.name} restarted.`),
+          (r) => toast(r.activeJob ? `Restarting ${i.name}.` : `${i.name} restarted.`),
           (e) => toast(errText(e), "bad"),
         )
       }
