@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
@@ -11,7 +13,7 @@ import (
 	"time"
 )
 
-const version = "0.4.0"
+const version = "0.5.0"
 
 func env(name, fallback string) string {
 	if v := os.Getenv(name); v != "" {
@@ -21,6 +23,11 @@ func env(name, fallback string) string {
 }
 
 func main() {
+	// the new version is started once with this before it replaces the running one
+	if len(os.Args) > 1 && os.Args[1] == "--check" {
+		fmt.Println(version)
+		return
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	api := os.Getenv("API_URL")
@@ -30,6 +37,10 @@ func main() {
 	a := newAgent(api, os.Getenv("REGISTRATION_TOKEN"), env("STATE_DIR", "/var/lib/vps-agent"), env("APP_DIR", "/opt/app"))
 	for {
 		wait, err := a.step(ctx)
+		if errors.Is(err, errUpdated) {
+			log.Print("a new version of the agent is in place: restarting")
+			return
+		}
 		if err != nil {
 			log.Print(err)
 		}

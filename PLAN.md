@@ -111,6 +111,7 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 - [x] 4.4 Logs (pulled through the agent) and metrics tabs on real data. The overview shows availability per hour, not requests (we do not see the app's traffic). No activity feed entry for down/up yet (the feed is not real)
 
 **Phase 5: Operations**
+- [x] 5.0 Hardening before backups (2026-12-23): agent self-update (built, unit-tested; not yet seen on a real server), and `apps/api/test/web-wiring.test.ts` fails when a web call with a real API route is left on the mock. Still open: Admin > Users / Instances / Jobs on real data
 - 5.1 Environment variables
 - 5.2 Manual backup, then scheduled backups (database dumps + restic to R2)
 - 5.3 Restore (with preview of what gets overwritten)

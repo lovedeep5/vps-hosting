@@ -2,7 +2,7 @@
 // its own, then every few seconds to say how it is doing and to hear what should be running. It also downloads itself
 // from here on first boot.
 import { createHash, randomBytes } from "node:crypto";
-import { createReadStream, existsSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { and, eq, instanceJobs, instanceMetrics, instances, isNull, ne, seal, servers, unseal, type Db } from "@vps/db";
 import type { LogLine } from "@vps/types";
@@ -61,6 +61,15 @@ async function moveOn(db: Db, instanceId: string) {
   await db.update(instances).set({ status: "deploying" }).where(and(eq(instances.id, instanceId), isNull(instances.deletedAt)));
 }
 
+/** The hash of the agent binary we serve, so running agents can tell whether they are current. Read again when the file changes. */
+let served: { path: string; mtime: number; sha: string } | null = null;
+function binaryHash(path?: string) {
+  if (!path || !existsSync(path)) return null;
+  const mtime = statSync(path).mtimeMs;
+  if (!served || served.path !== path || served.mtime !== mtime) served = { path, mtime, sha: createHash("sha256").update(readFileSync(path)).digest("hex") };
+  return served.sha;
+}
+
 export function agentRoutes(app: FastifyInstance, db: Db, binary?: string, secretsKey = process.env.SECRETS_KEY) {
   app.get("/agent/binary", (_req, reply) => {
     if (!binary || !existsSync(binary)) return reply.code(404).send({ error: "This API was built without the agent." });
@@ -117,7 +126,7 @@ export function agentRoutes(app: FastifyInstance, db: Db, binary?: string, secre
     // stored sealed: it holds the app's passwords
     const desired = server.desired ? { ...server.desired, compose: unseal(server.desired.compose, secretsKey) } : null;
     const logsRequest = server.logsRequestId && server.logsFor !== server.logsRequestId ? server.logsRequestId : null;
-    return { intervalSeconds: INTERVAL_SECONDS, desired, logsRequest };
+    return { intervalSeconds: INTERVAL_SECONDS, desired, logsRequest, agentSha256: binaryHash(binary) };
   });
 
   app.post<{ Body: { requestId?: string; containers?: { name?: string; text?: string }[] } }>("/agent/logs", async (req, reply) => {

@@ -1,5 +1,6 @@
 // The agent's side of the API: register, check in, hear what to run. Needs Postgres and Redis.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -63,7 +64,7 @@ test("a one-time token becomes the agent's own; the first check-in moves the ord
   assert.equal(agentView((await look()).s).state, "waiting");
 
   const first = await post("/agent/heartbeat", { version: "0.1.0", stats }, token);
-  assert.deepEqual(first.body, { intervalSeconds: 20, desired: null, logsRequest: null });
+  assert.deepEqual(first.body, { intervalSeconds: 20, desired: null, logsRequest: null, agentSha256: createHash("sha256").update("binary").digest("hex") });
   const a = await look();
   assert.deepEqual(a.j.steps.map((s) => s.state), ["done", "done", "done", "running"]);
   assert.deepEqual([a.i.status, a.s.registrationToken, a.s.stats], ["deploying", null, stats]);

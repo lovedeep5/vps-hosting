@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -222,5 +224,41 @@ func TestSendsContainersAndAnswersALogRequestOnce(t *testing.T) {
 	}
 	if len(uploads) != 1 || uploads[0]["requestId"] != "ask1" {
 		t.Fatal("expected one upload for ask1, got", uploads)
+	}
+}
+
+func TestUpdatesItselfOnlyToTheFileItWasTold(t *testing.T) {
+	script := "#!/bin/sh\necho 9.9.9\n"
+	sum := sha256.Sum256([]byte(script))
+	want := hex.EncodeToString(sum[:])
+	served := script
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/agent/binary" {
+			w.Write([]byte(served))
+		}
+	}))
+	defer server.Close()
+	exe := filepath.Join(t.TempDir(), "vps-agent")
+	os.WriteFile(exe, []byte("#!/bin/sh\necho old\n"), 0o755)
+	a := newAgent(server.URL, "", t.TempDir(), t.TempDir())
+	a.exe = exe
+
+	served = "#!/bin/sh\nexit 1\n" // not what we were told: nothing changes
+	if err := a.selfUpdate(context.Background(), want); err == nil || errors.Is(err, errUpdated) {
+		t.Fatal("a wrong download must be refused, got", err)
+	}
+	if b, _ := os.ReadFile(exe); !strings.Contains(string(b), "old") {
+		t.Fatal("the running file was replaced by a wrong download")
+	}
+	a.updateFailedAt = time.Time{}
+	served = script
+	if err := a.selfUpdate(context.Background(), want); !errors.Is(err, errUpdated) {
+		t.Fatal("expected the update to happen, got", err)
+	}
+	if h, _ := fileHash(exe); h != want {
+		t.Fatal("the file is not the new one")
+	}
+	if err := a.selfUpdate(context.Background(), want); err != nil {
+		t.Fatal("already current must do nothing:", err)
 	}
 }

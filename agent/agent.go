@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -31,6 +32,8 @@ type heartbeatReply struct {
 	Desired         *Desired `json:"desired"`
 	// LogsRequest: the customer wants the logs; answered once per id
 	LogsRequest string `json:"logsRequest"`
+	// AgentSha256: the hash of the agent we should be running; empty = no opinion
+	AgentSha256 string `json:"agentSha256"`
 }
 
 // Container is one container on the server.
@@ -72,6 +75,9 @@ type agent struct {
 	containers func(ctx context.Context) []Container
 	logTail    func(ctx context.Context, name string) string
 	logsDone   string
+	// self-update: the file to replace (empty = this program) and when a failed try happened
+	exe            string
+	updateFailedAt time.Time
 }
 
 func newAgent(api, registration, stateDir, appDir string) *agent {
@@ -106,6 +112,15 @@ func (a *agent) step(ctx context.Context) (time.Duration, error) {
 	if reply.LogsRequest != "" && reply.LogsRequest != a.logsDone {
 		a.logsDone = reply.LogsRequest
 		go a.sendLogs(ctx, reply.LogsRequest)
+	}
+	// a new version waits for any install to finish
+	if reply.AgentSha256 != "" && a.installing == nil {
+		if err := a.selfUpdate(ctx, reply.AgentSha256); err != nil {
+			if errors.Is(err, errUpdated) {
+				return 0, err
+			}
+			log.Print(err)
+		}
 	}
 	wait := defaultWait
 	if reply.IntervalSeconds > 0 {
