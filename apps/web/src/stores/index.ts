@@ -36,6 +36,9 @@ import type {
   AppNotification,
   AuditEntry,
   BackupSchedule,
+  AdminBackups,
+  BackupStorageInput,
+  BackupStorageTest,
   PricingConfig,
   Provider,
   SizeId,
@@ -470,6 +473,17 @@ export const useAdminJob = createKeyedResource<AdminJobDetail>(adminApi.job);
 export const useAudit = createResource<AuditEntry[]>(adminApi.audit);
 export const useServers = createResource<ServerOverview, { save: (s: ServerSettings) => Promise<void> }>(adminApi.servers, (set) => ({
   save: async (s) => set({ data: await adminApi.saveServerSettings(s) }),
+}));
+export const useAdminBackups = createResource<
+  AdminBackups,
+  { save: (b: BackupStorageInput) => Promise<void>; test: (b: BackupStorageInput) => Promise<BackupStorageTest> }
+>(adminApi.backups, () => ({
+  save: async (b) => {
+    await adminApi.saveBackupStorage(b);
+    await useAdminBackups.getState().load();
+    useAudit.getState().load();
+  },
+  test: (b) => adminApi.testBackupStorage(b),
 }));
 export const useProviders = createResource<
   Provider[],

@@ -8,13 +8,13 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { dayTime, dayTimeInline, duration } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { inputClass } from "@/components/ui/field";
-import { errText, IDLE, instanceActions, toast, useBackups, useBackupSchedule, useSettings } from "@/stores";
+import { inputClass, Switch } from "@/components/ui/field";
+import { errText, IDLE, instanceActions, ORDERS_ONLY, toast, useBackups, useBackupSchedule, useSettings } from "@/stores";
 import type { Backup, BackupSchedule, Instance } from "@vps/types";
 import { LoadError } from "@/components/shell/load-error";
 
 const KIND: Record<Backup["kind"], [Tone, string]> = {
-  automatic: ["info", "Nightly"],
+  automatic: ["info", "Daily"],
   manual: ["ok", "Manual"],
   "before-update": ["warn", "Before update"],
   "before-restore": ["warn", "Before restore"],
@@ -33,18 +33,19 @@ export function BackupsTab({ i, now }: { i: Instance; now: number | null }) {
 
   const busy = !!i.activeJob;
   const list = entry.data;
+  const ready = useBackupSchedule((s) => s.byKey[i.id]?.data?.storageReady);
 
   return (
     <div>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-[17px]">Backups</h2>
-          <p className="mt-1 text-sm text-dim">Taken every night and before every update, resize or restore. Stored off the server.</p>
+          <p className="mt-1 text-sm text-dim">One backup a day, kept for as long as you choose. Stored off the server, included in your plan.</p>
         </div>
         <Button
           variant="primary"
           size="sm"
-          disabled={busy || starting}
+          disabled={busy || starting || ready === false}
           onClick={async () => {
             setStarting(true);
             try {
@@ -66,7 +67,7 @@ export function BackupsTab({ i, now }: { i: Instance; now: number | null }) {
         <LoadError what="backups" message={entry.error} retry={() => load(i.id)} />
       ) : list && list.length === 0 ? (
         <div className="border border-line p-10 text-center text-dim">
-          No backups yet. The first one runs tonight, or start one now.
+          {ready === false ? "Backups are not set up yet. They start as soon as we connect the storage." : "No backups yet. The first one runs at your backup hour, or start one now."}
         </div>
       ) : (
         <div className="relative overflow-x-auto border border-line px-5 pt-4">
@@ -89,14 +90,16 @@ export function BackupsTab({ i, now }: { i: Instance; now: number | null }) {
                     return (
                       <tr key={b.id} className="hover:bg-raised">
                         <td className={td}>{now ? dayTime(b.at, now) : ""}</td>
-                        <td className={`${td} font-mono tabular-nums`}>{size(b.sizeMb)}</td>
+                        <td className={`${td} font-mono tabular-nums`}>{b.status === "done" ? size(b.sizeMb) : "-"}</td>
                         <td className={`${td} text-dim`}>
                           {i.appName} {b.appVersion}
                         </td>
                         <td className={td}>
-                          <StatusTag tone={tone} text={text} />
+                          {b.status === "done" ? <StatusTag tone={tone} text={text} /> : b.status === "failed" ? <StatusTag tone="bad" text="Failed" /> : <StatusTag tone="info" text="Running" />}
+                          {b.error && <span className="ml-3 whitespace-normal text-dim">{b.error}</span>}
                         </td>
                         <td className={`${td} pr-0 text-right`}>
+                          {b.status === "done" && !ORDERS_ONLY && (
                           <span className="inline-flex gap-2">
                             <Button
                               variant="ghost"
@@ -115,6 +118,7 @@ export function BackupsTab({ i, now }: { i: Instance; now: number | null }) {
                               <History strokeWidth={1.6} /> Restore
                             </Button>
                           </span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -182,14 +186,17 @@ function Schedule({ i }: { i: Instance }) {
 
   if (!entry.data) return entry.status === "error" ? null : <Skeleton className="mb-5 h-16 w-full" />;
   const v = draft ?? entry.data;
-  const dirty = !!draft && (draft.hour !== entry.data.hour || draft.keepDays !== entry.data.keepDays);
+  const dirty = !!draft && (draft.enabled !== entry.data.enabled || draft.hour !== entry.data.hour || draft.keepDays !== entry.data.keepDays);
   const select = cn(inputClass, "h-9 w-auto bg-ink px-2 font-mono text-sm");
 
   return (
     <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 border border-line px-5 py-4 text-sm">
       <span className="label">Schedule</span>
       <label className="flex items-center gap-2">
-        Every night at
+        <Switch label="Daily backups" checked={v.enabled} onChange={(enabled) => setDraft({ ...v, enabled })} />
+        {v.enabled ? "Every day at" : "Daily backups are off"}
+      </label>
+      <label className={cn("flex items-center gap-2", !v.enabled && "hidden")}>
         <select aria-label="Backup hour" className={select} value={v.hour} onChange={(e) => setDraft({ ...v, hour: Number(e.target.value) })}>
           {HOURS.map((h) => (
             <option key={h} value={h}>
@@ -198,18 +205,20 @@ function Schedule({ i }: { i: Instance }) {
           ))}
         </select>
       </label>
-      <span className="text-dim">{tz ? tz.replace("_", " ") : "your time zone"}</span>
+      <span className={cn("text-dim", !v.enabled && "hidden")}>{tz ? tz.replace("_", " ") : "your time zone"}</span>
       <label className="flex items-center gap-2">
         keep for
         <select
           aria-label="Keep backups for"
           className={select}
           value={v.keepDays}
-          onChange={(e) => setDraft({ ...v, keepDays: Number(e.target.value) as BackupSchedule["keepDays"] })}
+          onChange={(e) => setDraft({ ...v, keepDays: Number(e.target.value) })}
         >
-          <option value={7}>7 days</option>
-          <option value={14}>14 days</option>
-          <option value={30}>30 days</option>
+          {Array.from({ length: 30 }, (_, n) => n + 1).map((n) => (
+            <option key={n} value={n}>
+              {n} {n === 1 ? "day" : "days"}
+            </option>
+          ))}
         </select>
       </label>
       {v.keepDays > 7 && <span className="text-dim">Stored in backup storage, not on your server&apos;s disk.</span>}

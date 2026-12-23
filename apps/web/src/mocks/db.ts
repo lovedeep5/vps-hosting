@@ -65,9 +65,9 @@ function jobPlan(kind: JobKind, appName: string, extra?: string): [string, numbe
       ];
     case "backup":
       return [
-        ["Dumping the database", 2500],
-        ["Copying volumes", 2500],
-        ["Uploading to backup storage", 2000],
+        ["Preparing", 2500],
+        ["Copying your data", 2500],
+        ["Removing old backups", 2000],
       ];
     case "resize":
       return [
@@ -145,6 +145,7 @@ function nightly(now: number, version: string, baseMb: number, extra: Backup[] =
     at: iso(lastNight(now, i)),
     sizeMb: baseMb - i * 2,
     kind: "automatic",
+    status: "done" as const,
     appVersion: version,
   }));
   return [...list, ...extra].sort((a, b) => b.at.localeCompare(a.at));
@@ -212,8 +213,8 @@ function seed(now: number): Db {
     ins_analytics: nightly(now, "2.13", 96),
     ins_status: nightly(now, "1.23.13", 54),
     ins_blog: nightly(now, "6.0", 240, [
-      { id: "bk_blog_manual", at: iso(now - 3 * day - 5 * hour), sizeMb: 236, kind: "manual", appVersion: "6.0" },
-      { id: "bk_blog_preupd", at: iso(now - 9 * day - 2 * hour), sizeMb: 231, kind: "before-update", appVersion: "5.116" },
+      { id: "bk_blog_manual", at: iso(now - 3 * day - 5 * hour), sizeMb: 236, kind: "manual", status: "done", appVersion: "6.0" },
+      { id: "bk_blog_preupd", at: iso(now - 9 * day - 2 * hour), sizeMb: 231, kind: "before-update", status: "done", appVersion: "5.116" },
     ]),
   };
 
@@ -351,8 +352,10 @@ function tick(d: Db, now: number) {
         inst.downSince = undefined;
         break;
       case "backup": {
-        const b: Backup = { id: r.meta?.backupId ?? `bk_${d.seq++}`, at: iso(now), sizeMb: (d.backups[inst.id]?.[0]?.sizeMb ?? 20) + 1, kind: "manual", appVersion: inst.appVersion };
-        d.backups[inst.id] = [b, ...(d.backups[inst.id] ?? [])];
+        const b: Backup = { id: r.meta?.backupId ?? `bk_${d.seq++}`, at: iso(now), sizeMb: (d.backups[inst.id]?.[0]?.sizeMb ?? 20) + 1, kind: "manual", status: "done", appVersion: inst.appVersion };
+        // one backup a day: the new one replaces the day's older ones
+        const today = iso(now).slice(0, 10);
+        d.backups[inst.id] = [b, ...(d.backups[inst.id] ?? []).filter((x) => x.at.slice(0, 10) !== today)];
         inst.lastBackupAt = b.at;
         break;
       }
@@ -474,7 +477,7 @@ export function startUpdate(d: Db, now: number, id: string): Job {
   if (!i.updateAvailable) throw new Error("This instance is already up to date.");
   const to = i.updateAvailable.to;
   const job = startJob(d, now, i, "update", to, { toVersion: to });
-  d.backups[id] = [{ id: `bk_${d.seq++}`, at: iso(now), sizeMb: (d.backups[id]?.[0]?.sizeMb ?? 20) + 1, kind: "before-update", appVersion: i.appVersion }, ...(d.backups[id] ?? [])];
+  d.backups[id] = [{ id: `bk_${d.seq++}`, at: iso(now), sizeMb: (d.backups[id]?.[0]?.sizeMb ?? 20) + 1, kind: "before-update", status: "done", appVersion: i.appVersion }, ...(d.backups[id] ?? [])];
   i.status = "updating";
   return job;
 }
@@ -489,7 +492,7 @@ export function startRestore(d: Db, now: number, id: string, backupId: string): 
   if (!b) throw new NotFound("That backup does not exist.");
   const label = `backup from ${new Date(b.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
   const job = startJob(d, now, i, "restore", label);
-  d.backups[id] = [{ id: `bk_${d.seq++}`, at: iso(now), sizeMb: d.backups[id][0]?.sizeMb ?? b.sizeMb, kind: "before-restore", appVersion: i.appVersion }, ...d.backups[id]];
+  d.backups[id] = [{ id: `bk_${d.seq++}`, at: iso(now), sizeMb: d.backups[id][0]?.sizeMb ?? b.sizeMb, kind: "before-restore", status: "done", appVersion: i.appVersion }, ...d.backups[id]];
   i.status = "updating";
   return job;
 }
@@ -560,7 +563,7 @@ export function startResize(d: Db, now: number, id: string, to: SizeId, options:
   const plan = options.plans.find((p) => p.tier === i.tier && p.size === to);
   if (!plan || !plan.available[1].includes(i.region.code)) throw new Error("That plan is sold out there.");
   const job = startJob(d, now, i, "resize", SIZE[to], { toSize: to, price: plan.prices[1] });
-  d.backups[id] = [{ id: `bk_${d.seq++}`, at: iso(now), sizeMb: (d.backups[id]?.[0]?.sizeMb ?? 20) + 1, kind: "manual", appVersion: i.appVersion }, ...(d.backups[id] ?? [])];
+  d.backups[id] = [{ id: `bk_${d.seq++}`, at: iso(now), sizeMb: (d.backups[id]?.[0]?.sizeMb ?? 20) + 1, kind: "manual", status: "done", appVersion: i.appVersion }, ...(d.backups[id] ?? [])];
   i.status = "updating";
   return job;
 }
@@ -581,14 +584,14 @@ export function resumeInstance(d: Db, id: string): Instance {
 
 export function backupSchedule(d: Db, id: string): BackupSchedule {
   findInstance(d, id);
-  return d.schedules[id] ?? { hour: 3, keepDays: 7 };
+  return d.schedules[id] ?? { enabled: true, hour: 3, keepDays: 7, storageReady: true };
 }
 
 export function saveBackupSchedule(d: Db, id: string, s: BackupSchedule): BackupSchedule {
   findInstance(d, id);
   if (!Number.isInteger(s.hour) || s.hour < 0 || s.hour > 23) throw new Error("Pick an hour between 00 and 23.");
-  if (![7, 14, 30].includes(s.keepDays)) throw new Error("Keep backups for 7, 14 or 30 days.");
-  d.schedules[id] = { hour: s.hour, keepDays: s.keepDays };
+  if (!Number.isInteger(s.keepDays) || s.keepDays < 1 || s.keepDays > 30) throw new Error("Keep between 1 and 30 days.");
+  d.schedules[id] = { enabled: s.enabled, hour: s.hour, keepDays: s.keepDays, storageReady: true };
   return d.schedules[id];
 }
 

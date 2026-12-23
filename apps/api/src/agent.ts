@@ -4,8 +4,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { and, eq, instanceJobs, instanceMetrics, instances, isNull, ne, seal, servers, unseal, type Db } from "@vps/db";
+import { and, eq, instanceJobs, instanceMetrics, instances, isNull, ne, reportBackup, seal, servers, unseal, type BackupReport, type Db } from "@vps/db";
 import type { LogLine } from "@vps/types";
+import { backupAccess } from "./backups.ts";
 import type { ServerOverview } from "@vps/types";
 
 const INTERVAL_SECONDS = 20;
@@ -99,7 +100,7 @@ export function agentRoutes(app: FastifyInstance, db: Db, binary?: string, secre
     return row ?? null;
   }
 
-  app.post<{ Body: { version?: string; stats?: unknown; containers?: unknown; appliedRevision?: string; applyError?: string } }>("/agent/heartbeat", async (req, reply) => {
+  app.post<{ Body: { version?: string; stats?: unknown; containers?: unknown; backup?: BackupReport; appliedRevision?: string; applyError?: string } }>("/agent/heartbeat", async (req, reply) => {
     const server = await caller(req);
     if (!server) return reply.code(401).send({ error: "That token is not valid." });
     const body = req.body ?? {};
@@ -117,6 +118,10 @@ export function agentRoutes(app: FastifyInstance, db: Db, binary?: string, secre
       })
       .where(eq(servers.id, server.id));
     await moveOn(db, server.instanceId);
+    const report = body.backup;
+    if (report && typeof report.id === "string" && ["running", "done", "failed"].includes(report.state)) {
+      await reportBackup(db, server.id, { id: report.id, state: report.state, step: short(report.step, 20) ?? undefined, snapshotIds: Array.isArray(report.snapshotIds) ? report.snapshotIds.slice(0, 20).map((x) => String(x).slice(0, 80)) : undefined, sizeBytes: Number.isFinite(report.sizeBytes) ? report.sizeBytes : undefined, error: short(report.error, 600) ?? undefined });
+    }
     // one sample a minute for the Metrics tab (test servers have no instance)
     if (stats && !server.instanceId.startsWith("test_")) {
       const at = new Date(Math.floor(Date.now() / 60_000) * 60_000);
@@ -126,7 +131,11 @@ export function agentRoutes(app: FastifyInstance, db: Db, binary?: string, secre
     // stored sealed: it holds the app's passwords
     const desired = server.desired ? { ...server.desired, compose: unseal(server.desired.compose, secretsKey) } : null;
     const logsRequest = server.logsRequestId && server.logsFor !== server.logsRequestId ? server.logsRequestId : null;
-    return { intervalSeconds: INTERVAL_SECONDS, desired, logsRequest, agentSha256: binaryHash(binary) };
+    // a backup the agent has been asked for, with what it needs to reach the bucket (built now, never stored)
+    const [fresh] = await db.select({ request: servers.backupRequest }).from(servers).where(eq(servers.id, server.id));
+    const access = fresh?.request ? await backupAccess(db, server.instanceId, secretsKey) : null;
+    const backup = fresh?.request && access ? { ...fresh.request, ...access } : null;
+    return { intervalSeconds: INTERVAL_SECONDS, desired, logsRequest, agentSha256: binaryHash(binary), backup };
   });
 
   app.post<{ Body: { requestId?: string; containers?: { name?: string; text?: string }[] } }>("/agent/logs", async (req, reply) => {

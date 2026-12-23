@@ -3,6 +3,7 @@ import { Redis } from "ioredis";
 import { connect, DEAD_LETTER_QUEUE, JOB_QUEUE, jobRuns, runBilling, WORKER_HEARTBEAT_KEY, env } from "@vps/db";
 import { cloudFromEnv, dnsFromEnv, handlers } from "./handlers.ts";
 import { relayOnce } from "./relay.ts";
+import { scheduleBackups } from "./backups.ts";
 import { watchHealth } from "./health.ts";
 import { reconcile, startingLimit } from "./servers.ts";
 import { runTemplateTests } from "./template-test.ts";
@@ -115,6 +116,14 @@ export async function startWorker(opts: WorkerOptions = {}) {
       .finally(() => (watching = null));
   };
   const watchTimer = cloud ? setInterval(watch, 60_000) : undefined;
+  // daily backups: ask the agents of apps whose backup hour has come
+  let planning: Promise<unknown> | null = null;
+  const plan = () => {
+    planning ??= scheduleBackups(db, { log })
+      .catch((e) => log(`backups error: ${e instanceof Error ? e.message : e}`))
+      .finally(() => (planning = null));
+  };
+  const planTimer = cloud ? setInterval(plan, 60_000) : undefined;
   // template tests take minutes: their own loop, so they never hold up the one above
   let testing: Promise<void> | null = null;
   const testNext = () => {
@@ -134,6 +143,7 @@ export async function startWorker(opts: WorkerOptions = {}) {
       clearInterval(billingTimer);
       clearInterval(tidyTimer);
       clearInterval(watchTimer);
+      clearInterval(planTimer);
       clearInterval(testTimer);
       await billing;
       await tidying;

@@ -140,9 +140,14 @@ export interface InstanceMetrics {
 
 /** When automatic backups run (in the account's time zone) and how long they are kept. */
 export interface BackupSchedule {
+  /** off = no automatic backup (a manual one still works) */
+  enabled: boolean;
   /** hour of day, 0-23 */
   hour: number;
-  keepDays: 7 | 14 | 30;
+  /** days of backups kept, 1-30; one backup a day */
+  keepDays: number;
+  /** false until staff have set up the storage (Admin > Backups) */
+  storageReady: boolean;
 }
 
 export interface Backup {
@@ -153,6 +158,10 @@ export interface Backup {
   kind: "automatic" | "manual" | "before-update" | "before-restore";
   /** app version the backup was taken from */
   appVersion: string;
+  /** only "done" backups can be restored; "failed" ones say why */
+  status: "running" | "done" | "failed";
+  /** plain words, for a failed one */
+  error?: string;
 }
 
 export interface EnvVar {

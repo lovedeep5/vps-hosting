@@ -245,3 +245,51 @@ export interface ServerOverview extends ServerSettings {
     };
   }[];
 }
+
+/** Where backups are stored. The secret key is write-only. */
+export interface BackupStorage {
+  configured: boolean;
+  /** empty = AWS */
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  /** shown as "set"; never sent back */
+  secretKeySet: boolean;
+  folder: string;
+}
+
+export interface BackupStorageInput {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  /** leave out to keep the one saved */
+  secretKey?: string;
+  folder: string;
+}
+
+export interface BackupStorageTest {
+  ok: boolean;
+  /** what happened, in plain words */
+  message: string;
+}
+
+/** One line of Admin > Backups: recent backups across instances, failures first. */
+export interface AdminBackup {
+  id: string;
+  instanceId: string;
+  instanceName: string;
+  /** ISO */
+  at: string;
+  status: "running" | "done" | "failed";
+  kind: "automatic" | "manual";
+  sizeMb: number;
+  error?: string;
+}
+
+export interface AdminBackups {
+  storage: BackupStorage;
+  recent: AdminBackup[];
+  totalMb: number;
+}

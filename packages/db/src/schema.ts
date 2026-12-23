@@ -235,6 +235,12 @@ export const instances = pgTable(
     health: text("health").notNull().default("unknown"),
     /** checks in a row that failed; three make the health "down" (apps/worker/src/health.ts) */
     healthFailures: integer("health_failures").notNull().default(0),
+    /** daily backup (apps/worker/src/backups.ts): on or off, the hour in the customer's own time zone, days kept */
+    backupEnabled: boolean("backup_enabled").notNull().default(true),
+    backupHour: integer("backup_hour").notNull().default(3),
+    backupKeep: integer("backup_keep").notNull().default(7),
+    /** encrypts this instance's backups (restic), sealed with SECRETS_KEY; lost key = lost backups */
+    repoPassword: text("repo_password"),
     downSince: timestamp("down_since", { withTimezone: true }),
     /** empty until a server exists */
     ipv4: text("ipv4").notNull().default(""),
@@ -448,6 +454,8 @@ export const servers = pgTable(
     logsFor: text("logs_for"),
     logs: text("logs"),
     logsAt: timestamp("logs_at", { withTimezone: true }),
+    /** the backup the agent has been asked for; stays until the agent reports it done or failed */
+    backupRequest: jsonb("backup_request").$type<{ id: string; day: string; keepDays: number; volumes: string[]; databases: string[] }>(),
     /** what the agent should be running; null = nothing yet */
     desired: jsonb("desired").$type<{ revision: string; compose: string; stopped?: boolean; restart?: number }>(),
     appliedRevision: text("applied_revision"),
@@ -496,4 +504,40 @@ export const instanceMetrics = pgTable(
     up: boolean("up"),
   },
   (t) => [primaryKey({ columns: [t.instanceId, t.at] })],
+);
+
+/** Where backups go: one S3-compatible bucket (R2, AWS, Backblaze, MinIO...). Staff set it in Admin > Backups. */
+export const backupStorage = pgTable("backup_storage", {
+  id: text("id").primaryKey(), // "main"
+  /** empty = AWS */
+  endpoint: text("endpoint").notNull().default(""),
+  region: text("region").notNull().default("auto"),
+  bucket: text("bucket").notNull(),
+  accessKeyId: text("access_key_id").notNull(),
+  /** sealed with SECRETS_KEY, never sent back */
+  secretKey: text("secret_key").notNull(),
+  /** a folder at the root of the bucket; each instance gets its own folder inside it */
+  folder: text("folder").notNull().default("vps-backups"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** One backup of one instance. One a day at most: a newer one replaces the day's older ones once it is done. */
+export const backups = pgTable(
+  "backups",
+  {
+    id: text("id").primaryKey(),
+    instanceId: text("instance_id").notNull(),
+    kind: text("kind", { enum: ["automatic", "manual"] }).notNull(),
+    status: text("status", { enum: ["running", "done", "failed"] }).notNull().default("running"),
+    /** the customer's calendar day, "2026-12-24" */
+    day: text("day").notNull(),
+    appVersion: text("app_version").notNull().default(""),
+    step: text("step"),
+    snapshotIds: jsonb("snapshot_ids").$type<string[]>().notNull().default([]),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull().default(0),
+    error: text("error"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [index("backups_instance_idx").on(t.instanceId, t.startedAt)],
 );

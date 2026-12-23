@@ -1,5 +1,9 @@
 // Mock data for the admin area. Seeded PRNG so lists stay the same on every load. Only api/ may import this.
 import type {
+  AdminBackups,
+  BackupStorage,
+  BackupStorageInput,
+  BackupStorageTest,
   ServerOverview,
   ServerSettings,
   AdminApp,
@@ -698,4 +702,43 @@ export function servers(now: number, empty = false): ServerOverview {
 export function saveServerSettings(now: number, next: ServerSettings) {
   serverSettings = { ...next };
   return servers(now);
+}
+
+// ---- backup storage ---------------------------------------------------------------------
+let storage: BackupStorage = { configured: true, endpoint: "https://0a1b2c3d4e.r2.cloudflarestorage.com", region: "auto", bucket: "vps-backups", accessKeyId: "AKIA•••••••••", secretKeySet: true, folder: "vps-backups" };
+
+export function backupStorage(): BackupStorage {
+  return storage;
+}
+
+export function saveBackupStorage(input: BackupStorageInput): BackupStorage {
+  if (!input.bucket.trim()) throw new Error("The bucket name is not valid (3 to 63 lowercase letters, digits, dots or dashes).");
+  if (!input.accessKeyId.trim()) throw new Error("The access key id is needed.");
+  if (!input.secretKey && !storage.secretKeySet) throw new Error("The secret key is needed.");
+  storage = { configured: true, endpoint: input.endpoint.trim(), region: input.region.trim() || "auto", bucket: input.bucket.trim(), accessKeyId: input.accessKeyId.trim(), secretKeySet: true, folder: input.folder.trim() || "vps-backups" };
+  return storage;
+}
+
+export function testBackupStorage(input: BackupStorageInput): BackupStorageTest {
+  if (input.secretKey === "wrong") return { ok: false, message: "The storage refused the keys while writing a test file (403). Check the keys and that they may write to this bucket." };
+  return { ok: true, message: "Connected. A test file was written, read and deleted." };
+}
+
+export function adminBackups(now: number, empty = false): AdminBackups {
+  const d = getAdminDb(now);
+  const names = d.instances.slice(0, 4).map((i) => ({ id: i.id, name: i.name }));
+  const recent = empty
+    ? []
+    : names.map((n, k) => ({
+        id: `bk_${k}`,
+        instanceId: n.id,
+        instanceName: n.name,
+        at: new Date(now - (k * 3 + 1) * hour).toISOString(),
+        status: k === 1 ? ("failed" as const) : ("done" as const),
+        kind: k === 2 ? ("manual" as const) : ("automatic" as const),
+        sizeMb: k === 1 ? 0 : 96 + k * 40,
+        error: k === 1 ? "The storage refused the keys while writing (403)." : undefined,
+      }));
+  recent.sort((a, b) => Number(b.status === "failed") - Number(a.status === "failed"));
+  return { storage: empty ? { ...storage, configured: false, bucket: "", accessKeyId: "", secretKeySet: false, endpoint: "" } : storage, recent, totalMb: recent.reduce((n, r) => n + r.sizeMb, 0) };
 }

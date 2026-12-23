@@ -182,7 +182,7 @@ function Ready({ i }: { i: Instance }) {
         </div>
 
         <div role="tabpanel">
-          {ORDERS_ONLY && (tab === "backups" || tab === "domains") ? (
+          {ORDERS_ONLY && tab === "domains" ? (
             <NoServer i={i} what={TABS.find((t) => t.id === tab)?.label} />
           ) : (
             <>

@@ -44,6 +44,10 @@ import type {
   AppNotification,
   Backup,
   BackupSchedule,
+  AdminBackups,
+  BackupStorage,
+  BackupStorageInput,
+  BackupStorageTest,
   BillingDetails,
   BillingSummary,
   CatalogApp,
@@ -171,11 +175,11 @@ export const instancesApi = {
 
 export const backupsApi = {
   list: (id: string): Promise<Backup[]> =>
-    USE_MOCKS ? mock(({ now }) => (db.findInstance(db.getDb(now), id), db.getDb(now).backups[id] ?? [])) : http(`/instances/${enc(id)}/backups`),
+    MOCK_LIVE ? mock(({ now }) => (db.findInstance(db.getDb(now), id), db.getDb(now).backups[id] ?? [])) : http(`/instances/${enc(id)}/backups`),
 
   /** Starts a manual backup. Resolves with the job to watch. */
   create: (id: string): Promise<Job> =>
-    USE_MOCKS ? mock(({ now }) => db.startBackup(db.getDb(now), now, id)) : http(`/instances/${enc(id)}/backups`, { method: "POST" }),
+    MOCK_LIVE ? mock(({ now }) => db.startBackup(db.getDb(now), now, id)) : http(`/instances/${enc(id)}/backups`, { method: "POST" }),
 
   /** Short-lived signed link to the backup archive (.tar.gz). */
   downloadUrl: (id: string, backupId: string): Promise<string> =>
@@ -187,10 +191,10 @@ export const backupsApi = {
       : http(`/instances/${enc(id)}/backups/${enc(backupId)}/download`),
 
   schedule: (id: string): Promise<BackupSchedule> =>
-    USE_MOCKS ? mock(({ now }) => db.backupSchedule(db.getDb(now), id)) : http(`/instances/${enc(id)}/backups/schedule`),
+    MOCK_LIVE ? mock(({ now }) => db.backupSchedule(db.getDb(now), id)) : http(`/instances/${enc(id)}/backups/schedule`),
 
   saveSchedule: (id: string, s: BackupSchedule): Promise<BackupSchedule> =>
-    USE_MOCKS
+    MOCK_LIVE
       ? mock(({ now }) => db.saveBackupSchedule(db.getDb(now), id, s))
       : http(`/instances/${enc(id)}/backups/schedule`, { method: "PUT", body: JSON.stringify(s) }),
 
@@ -493,6 +497,11 @@ export const adminApi = {
   servers: (): Promise<ServerOverview> => (MOCK_LIVE ? mock(({ scenario, now }) => admin.servers(now, scenario === "empty")) : http("/admin/servers")),
   saveServerSettings: (s: ServerSettings): Promise<ServerOverview> =>
     MOCK_LIVE ? mock(({ now }) => admin.saveServerSettings(now, s)) : http("/admin/servers/settings", { method: "PUT", body: JSON.stringify(s) }),
+  backups: (): Promise<AdminBackups> => (MOCK_LIVE ? mock(({ scenario, now }) => admin.adminBackups(now, scenario === "empty")) : http("/admin/backups")),
+  saveBackupStorage: (b: BackupStorageInput): Promise<BackupStorage> =>
+    MOCK_LIVE ? mock(() => admin.saveBackupStorage(b)) : http("/admin/backup-storage", { method: "PUT", body: JSON.stringify(b) }),
+  testBackupStorage: (b: BackupStorageInput): Promise<BackupStorageTest> =>
+    MOCK_LIVE ? mock(() => admin.testBackupStorage(b)) : http("/admin/backup-storage/test", { method: "POST", body: JSON.stringify(b) }),
   providers: (): Promise<Provider[]> => (USE_MOCKS ? mock(({ now }) => admin.getAdminDb(now).providers) : http("/admin/providers")),
   setRegionEnabled: (providerId: string, code: string, enabled: boolean): Promise<Provider[]> =>
     USE_MOCKS

@@ -1,4 +1,5 @@
 import {
+  Archive,
   ArrowLeftRight,
   BarChart3,
   Boxes,
@@ -89,6 +90,7 @@ export const AREAS: Record<Area, AreaConfig> = {
           { href: `${ADMIN}/pricing`, label: "Pricing", icon: Tags, match: under(`${ADMIN}/pricing`) },
           { href: `${ADMIN}/coupons`, label: "Coupons", icon: Ticket, match: under(`${ADMIN}/coupons`) },
           { href: `${ADMIN}/credit`, label: "Credit", icon: Gift, match: under(`${ADMIN}/credit`) },
+          { href: `${ADMIN}/backups`, label: "Backups", icon: Archive, match: under(`${ADMIN}/backups`) },
           { href: `${ADMIN}/providers`, label: "Providers", icon: Globe2, match: under(`${ADMIN}/providers`) },
           { href: `${ADMIN}/audit`, label: "Audit log", icon: ScrollText, match: under(`${ADMIN}/audit`) },
         ],

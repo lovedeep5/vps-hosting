@@ -15,6 +15,7 @@
     "@vps/db": "workspace:*",
     "@vps/templates": "workspace:*",
     "@vps/types": "workspace:*",
+    "aws4fetch": "^1.0.20",
     "fastify": "^5.12.8",
     "ioredis": "^6.1.1"
   },

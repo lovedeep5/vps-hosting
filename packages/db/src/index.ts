@@ -7,6 +7,7 @@ import * as schema from "./schema.ts";
 export * from "./schema.ts";
 export * from "./jobs.ts";
 export * from "./billing.ts";
+export * from "./backups.ts";
 export { schema };
 export { and, asc, desc, eq, gt, inArray, isNull, lt, ne, or, sql as sqlTag } from "drizzle-orm";
 
