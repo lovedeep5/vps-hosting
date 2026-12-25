@@ -4,6 +4,7 @@ import { after, before, test } from "node:test";
 import { backups, backupStorage, catalogApps, connect, eq, instanceJobs, instances, runMigrations, seal, servers, templateVersions } from "@vps/db";
 import { UPTIME_KUMA } from "@vps/templates";
 import { scheduleBackups } from "../src/backups.ts";
+import { lifecycle } from "../src/lifecycle.ts";
 
 const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://vps:vps@localhost:55432/vps";
 const KEY = "test-secrets-key-of-at-least-32-characters";
@@ -75,4 +76,30 @@ test("a failed day is not retried until tomorrow, and a backup that never finish
   await scheduleBackups(db, { now: Date.parse("2026-12-26T00:00:00Z"), secretsKey: KEY });
   const [t] = await db.select().from(backups).where(eq(backups.instanceId, ids.tokyo));
   assert.equal(t.status, "failed");
+});
+
+test("a restore is closed when the app answers again, and failed when it does not", async () => {
+  const id = ids.ny;
+  await db.delete(instanceJobs).where(eq(instanceJobs.instanceId, id));
+  await db.update(servers).set({ hostname: "ny.apps.example.com" }).where(eq(servers.instanceId, id));
+  const steps = ["Safety backup", "Stopping the app", "Restoring files", "Restoring the database", "Starting the app", "Health check"].map((label, n) => ({ label, state: n < 5 ? ("done" as const) : ("running" as const) }));
+  const job = async () => (await db.select().from(instanceJobs).where(eq(instanceJobs.instanceId, id)))[0];
+  const start = Date.parse("2026-12-26T10:00:00Z");
+  await db.insert(instanceJobs).values({ id: `job_rs_${run}`, instanceId: id, kind: "restore", steps, startedAt: new Date(start) });
+
+  await lifecycle(db, { only: [id], reach: async () => null, now: () => start + 60_000 });
+  assert.equal((await job()).status, "running", "still waiting for the app");
+  await lifecycle(db, { only: [id], reach: async () => 200, now: () => start + 120_000 });
+  const done = await job();
+  assert.deepEqual([done.status, done.steps.every((x) => x.state === "done")], ["done", true]);
+
+  await db.insert(instanceJobs).values({ id: `job_rs2_${run}`, instanceId: id, kind: "restore", steps, startedAt: new Date(start) });
+  await lifecycle(db, { only: [id], reach: async () => null, now: () => start + 11 * 60_000 });
+  const failed = (await db.select().from(instanceJobs).where(eq(instanceJobs.id, `job_rs2_${run}`)))[0];
+  assert.deepEqual([failed.status, /did not answer/.test(failed.note ?? "")], ["failed", true]);
+
+  // a restore the agent has not finished yet is left alone
+  await db.insert(instanceJobs).values({ id: `job_rs3_${run}`, instanceId: id, kind: "restore", steps: steps.map((x, n) => ({ ...x, state: n === 0 ? ("running" as const) : ("pending" as const) })), startedAt: new Date(start) });
+  await lifecycle(db, { only: [id], reach: async () => 200, now: () => start + 30_000 });
+  assert.equal((await db.select().from(instanceJobs).where(eq(instanceJobs.id, `job_rs3_${run}`)))[0].status, "running");
 });

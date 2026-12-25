@@ -455,6 +455,8 @@ export const servers = pgTable(
     logs: text("logs"),
     logsAt: timestamp("logs_at", { withTimezone: true }),
     /** the backup the agent has been asked for; stays until the agent reports it done or failed */
+    /** a restore the agent is asked to carry out: the job, the backup to restore, and the safety backup taken first */
+    restoreRequest: jsonb("restore_request").$type<{ id: string; backupId: string; safetyId: string; day: string; keepDays: number; volumes: string[]; databases: string[] }>(),
     backupRequest: jsonb("backup_request").$type<{ id: string; day: string; keepDays: number; volumes: string[]; databases: string[] }>(),
     /** what the agent should be running; null = nothing yet */
     desired: jsonb("desired").$type<{ revision: string; compose: string; stopped?: boolean; restart?: number }>(),
@@ -527,7 +529,7 @@ export const backups = pgTable(
   {
     id: text("id").primaryKey(),
     instanceId: text("instance_id").notNull(),
-    kind: text("kind", { enum: ["automatic", "manual"] }).notNull(),
+    kind: text("kind", { enum: ["automatic", "manual", "before-restore"] }).notNull(),
     status: text("status", { enum: ["running", "done", "failed"] }).notNull().default("running"),
     /** the customer's calendar day, "2026-12-24" */
     day: text("day").notNull(),

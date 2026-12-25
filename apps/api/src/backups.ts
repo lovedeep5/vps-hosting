@@ -3,7 +3,7 @@
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { AwsClient } from "aws4fetch";
-import { and, auditLog, backups, backupStorage, desc, eq, instanceJobs, instances, isNull, requestBackup, seal, templateVersions, unseal, type Db } from "@vps/db";
+import { and, auditLog, backups, backupStorage, desc, eq, instanceJobs, instances, isNull, requestBackup, requestRestore, seal, templateVersions, unseal, type Db } from "@vps/db";
 import { checkTemplate } from "@vps/templates";
 import type { AdminBackups, Backup, BackupSchedule, BackupStorage, BackupStorageInput, BackupStorageTest, Job } from "@vps/types";
 import { requireStaff, requireTeamAdmin } from "./auth.ts";
@@ -98,6 +98,19 @@ export function backupRoutes(api: FastifyInstance, db: Db, secretsKey = process.
     if ("error" in r) return reply.code(r.code).send(err(r.error));
     const [j] = await db.select().from(instanceJobs).where(eq(instanceJobs.id, r.jobId));
     return { id: j.id, kind: "backup", instanceId: j.instanceId, status: j.status, startedAt: j.startedAt.toISOString(), steps: j.steps };
+  });
+
+  // Restore: any team admin, from the Backups tab. A safety backup of the current state is taken first.
+  api.post<{ Params: { id: string; backupId: string } }>("/instances/:id/backups/:backupId/restore", { preHandler: requireTeamAdmin }, async (req, reply): Promise<Job | { error: string }> => {
+    const i = await own(req.caller.orgId, req.params.id);
+    if (!i) return reply.code(404).send(err("That instance does not exist."));
+    const [v] = i.templateVersionId ? await db.select({ text: templateVersions.text }).from(templateVersions).where(eq(templateVersions.id, i.templateVersionId)) : [];
+    const plan = (v && checkTemplate(v.text).info?.backup) || { volumes: [], databases: [] };
+    const r = await requestRestore(db, { instanceId: i.id, orgId: req.caller.orgId, backupId: req.params.backupId, plan: { volumes: plan.volumes, databases: plan.databases }, secretsKey });
+    if ("error" in r) return reply.code(r.code).send(err(r.error));
+    await db.insert(auditLog).values({ by: req.caller.userId, action: "backups.restore", targetType: "instance", targetId: i.id, detail: `restore of ${req.params.backupId}` });
+    const [j] = await db.select().from(instanceJobs).where(eq(instanceJobs.id, r.jobId));
+    return { id: j.id, kind: "restore", instanceId: j.instanceId, status: j.status, startedAt: j.startedAt.toISOString(), steps: j.steps };
   });
 
   api.get<{ Params: { id: string } }>("/instances/:id/backups/schedule", async (req, reply): Promise<BackupSchedule | { error: string }> => {

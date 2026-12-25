@@ -15,13 +15,14 @@ export async function lifecycle(db: Db, opts: AddressOptions) {
     .from(servers)
     .innerJoin(instances, eq(instances.id, servers.instanceId))
     .innerJoin(templateVersions, eq(templateVersions.id, instances.templateVersionId))
-    .innerJoin(instanceJobs, and(eq(instanceJobs.instanceId, servers.instanceId), inArray(instanceJobs.kind, ["stop", "start", "restart"]), eq(instanceJobs.status, "running")))
+    .innerJoin(instanceJobs, and(eq(instanceJobs.instanceId, servers.instanceId), inArray(instanceJobs.kind, ["stop", "start", "restart", "restore"]), eq(instanceJobs.status, "running")))
     .where(and(eq(servers.status, "active"), isNull(instances.deletedAt), opts.only ? inArray(servers.instanceId, opts.only) : undefined));
 
   for (const { s, i, job, template } of rows) {
     try {
-      const followed = !!s.desired && s.appliedRevision === s.desired.revision;
-      const kind = job.kind as "stop" | "start" | "restart";
+      const kind = job.kind as "stop" | "start" | "restart" | "restore";
+      // a restore: the agent has said it is done once only the last step (the health check) is left
+      const followed = kind === "restore" ? job.steps.length > 1 && job.steps[job.steps.length - 1].state === "running" && job.steps[job.steps.length - 2].state === "done" : !!s.desired && s.appliedRevision === s.desired.revision;
       let healthy = false;
       if (followed && kind !== "stop" && s.hostname) {
         const status = await (opts.reach ?? answers)(`https://${s.hostname}${checkTemplate(template).info?.healthPath ?? "/"}`);
@@ -30,16 +31,16 @@ export async function lifecycle(db: Db, opts: AddressOptions) {
       const finished = kind === "stop" ? followed : healthy;
       if (!finished && now - job.startedAt.getTime() < GIVE_UP_MS) {
         // the agent has done its part: show the health check as the step in progress
-        if (followed && kind !== "stop") await db.update(instanceJobs).set({ steps: job.steps.map((x, n) => ({ ...x, state: n === 0 ? ("done" as const) : ("running" as const) })) }).where(eq(instanceJobs.id, job.id));
+        if (followed && kind !== "stop" && kind !== "restore") await db.update(instanceJobs).set({ steps: job.steps.map((x, n) => ({ ...x, state: n === 0 ? ("done" as const) : ("running" as const) })) }).where(eq(instanceJobs.id, job.id));
         continue;
       }
       await db.transaction(async (tx) => {
         const steps = job.steps.map((x) => ({ ...x, state: finished ? ("done" as const) : x.state === "running" ? ("failed" as const) : x.state }));
-        const note = finished ? null : kind === "stop" ? "The app did not stop in time." : "The app did not answer in time. Try restarting it.";
+        const note = finished ? null : kind === "stop" ? "The app did not stop in time." : kind === "restore" ? "The data was restored but the app did not answer. Try restarting it." : "The app did not answer in time. Try restarting it.";
         await tx.update(instanceJobs).set({ steps, status: finished ? "done" : "failed", note, finishedAt: new Date(now) }).where(eq(instanceJobs.id, job.id));
         if (finished) await tx.update(instances).set(kind === "stop" ? { status: "stopped", health: "unknown" } : { status: "running", health: "healthy" }).where(eq(instances.id, i.id));
         // a switch that did not take goes back, so what we show and what runs agree
-        else if (kind !== "restart") await tx.update(instances).set({ power: kind === "stop" ? "on" : "off" }).where(eq(instances.id, i.id));
+        else if (kind !== "restart" && kind !== "restore") await tx.update(instances).set({ power: kind === "stop" ? "on" : "off" }).where(eq(instances.id, i.id));
         else await tx.update(instances).set({ health: "down" }).where(eq(instances.id, i.id));
       });
     } catch (e) {

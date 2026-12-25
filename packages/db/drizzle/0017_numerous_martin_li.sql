@@ -1,0 +1,1 @@
+ALTER TABLE "servers" ADD COLUMN "restore_request" jsonb;

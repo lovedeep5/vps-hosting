@@ -4,7 +4,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { and, eq, instanceJobs, instanceMetrics, instances, isNull, ne, reportBackup, seal, servers, unseal, type BackupReport, type Db } from "@vps/db";
+import { and, eq, instanceJobs, instanceMetrics, instances, isNull, ne, reportBackup, reportRestore, seal, servers, unseal, type BackupReport, type RestoreReport, type Db } from "@vps/db";
 import type { LogLine } from "@vps/types";
 import { backupAccess } from "./backups.ts";
 import type { ServerOverview } from "@vps/types";
@@ -100,7 +100,7 @@ export function agentRoutes(app: FastifyInstance, db: Db, binary?: string, secre
     return row ?? null;
   }
 
-  app.post<{ Body: { version?: string; stats?: unknown; containers?: unknown; backup?: BackupReport; appliedRevision?: string; applyError?: string } }>("/agent/heartbeat", async (req, reply) => {
+  app.post<{ Body: { version?: string; stats?: unknown; containers?: unknown; backup?: BackupReport; restore?: RestoreReport; appliedRevision?: string; applyError?: string } }>("/agent/heartbeat", async (req, reply) => {
     const server = await caller(req);
     if (!server) return reply.code(401).send({ error: "That token is not valid." });
     const body = req.body ?? {};
@@ -131,11 +131,18 @@ export function agentRoutes(app: FastifyInstance, db: Db, binary?: string, secre
     // stored sealed: it holds the app's passwords
     const desired = server.desired ? { ...server.desired, compose: unseal(server.desired.compose, secretsKey) } : null;
     const logsRequest = server.logsRequestId && server.logsFor !== server.logsRequestId ? server.logsRequestId : null;
+    const rr = body.restore;
+    if (rr && typeof rr.id === "string" && ["running", "done", "failed"].includes(rr.state)) {
+      await reportRestore(db, server.id, { id: rr.id, state: rr.state, step: short(rr.step, 20) ?? undefined, safetySnapshotIds: Array.isArray(rr.safetySnapshotIds) ? rr.safetySnapshotIds.slice(0, 20).map((x) => String(x).slice(0, 80)) : undefined, safetyBytes: Number.isFinite(rr.safetyBytes) ? rr.safetyBytes : undefined, error: short(rr.error, 600) ?? undefined });
+    }
     // a backup the agent has been asked for, with what it needs to reach the bucket (built now, never stored)
     const [fresh] = await db.select({ request: servers.backupRequest }).from(servers).where(eq(servers.id, server.id));
     const access = fresh?.request ? await backupAccess(db, server.instanceId, secretsKey) : null;
     const backup = fresh?.request && access ? { ...fresh.request, ...access } : null;
-    return { intervalSeconds: INTERVAL_SECONDS, desired, logsRequest, agentSha256: binaryHash(binary), backup };
+    const [again] = await db.select({ request: servers.restoreRequest }).from(servers).where(eq(servers.id, server.id));
+    const restoreAccess = again?.request ? await backupAccess(db, server.instanceId, secretsKey) : null;
+    const restore = again?.request && restoreAccess ? { ...again.request, ...restoreAccess } : null;
+    return { intervalSeconds: INTERVAL_SECONDS, desired, logsRequest, agentSha256: binaryHash(binary), backup, restore };
   });
 
   app.post<{ Body: { requestId?: string; containers?: { name?: string; text?: string }[] } }>("/agent/logs", async (req, reply) => {

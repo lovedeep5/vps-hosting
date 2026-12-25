@@ -283,7 +283,7 @@ export interface AdminBackup {
   /** ISO */
   at: string;
   status: "running" | "done" | "failed";
-  kind: "automatic" | "manual";
+  kind: "automatic" | "manual" | "before-restore";
   sizeMb: number;
   error?: string;
 }

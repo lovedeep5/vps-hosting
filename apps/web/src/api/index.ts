@@ -200,7 +200,7 @@ export const backupsApi = {
 
   /** Takes a safety backup, then restores `backupId`. Resolves with the job to watch. */
   restore: (id: string, backupId: string): Promise<Job> =>
-    USE_MOCKS
+    MOCK_LIVE
       ? mock(({ now }) => db.startRestore(db.getDb(now), now, id, backupId))
       : http(`/instances/${enc(id)}/backups/${enc(backupId)}/restore`, { method: "POST" }),
 };

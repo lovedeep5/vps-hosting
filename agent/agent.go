@@ -36,6 +36,8 @@ type heartbeatReply struct {
 	AgentSha256 string `json:"agentSha256"`
 	// Backup: a backup the API wants taken
 	Backup *BackupRequest `json:"backup"`
+	// Restore: a backup the API wants put back
+	Restore *RestoreRequest `json:"restore"`
 }
 
 // Container is one container on the server.
@@ -46,12 +48,13 @@ type Container struct {
 }
 
 type report struct {
-	Version         string        `json:"version"`
-	Stats           Stats         `json:"stats"`
-	AppliedRevision string        `json:"appliedRevision,omitempty"`
-	ApplyError      string        `json:"applyError,omitempty"`
-	Containers      []Container   `json:"containers"`
-	Backup          *BackupReport `json:"backup,omitempty"`
+	Version         string         `json:"version"`
+	Stats           Stats          `json:"stats"`
+	AppliedRevision string         `json:"appliedRevision,omitempty"`
+	ApplyError      string         `json:"applyError,omitempty"`
+	Containers      []Container    `json:"containers"`
+	Backup          *BackupReport  `json:"backup,omitempty"`
+	Restore         *RestoreReport `json:"restore,omitempty"`
 }
 
 const (
@@ -79,6 +82,7 @@ type agent struct {
 	logTail    func(ctx context.Context, name string) string
 	logsDone   string
 	backup     backupState
+	restore    restoreState
 	// self-update: the file to replace (empty = this program) and when a failed try happened
 	exe            string
 	updateFailedAt time.Time
@@ -109,7 +113,7 @@ func (a *agent) step(ctx context.Context) (time.Duration, error) {
 	a.collect()
 	applied := a.read("applied")
 	var reply heartbeatReply
-	err := a.post(ctx, "/agent/heartbeat", a.token, report{Version: version, Stats: a.stats(), AppliedRevision: applied, ApplyError: a.applyError, Containers: a.containers(ctx), Backup: a.backup.current()}, &reply)
+	err := a.post(ctx, "/agent/heartbeat", a.token, report{Version: version, Stats: a.stats(), AppliedRevision: applied, ApplyError: a.applyError, Containers: a.containers(ctx), Backup: a.backup.current(), Restore: a.restore.current()}, &reply)
 	if err != nil {
 		return retryWait, fmt.Errorf("heartbeat: %w", err)
 	}
@@ -118,6 +122,7 @@ func (a *agent) step(ctx context.Context) (time.Duration, error) {
 		go a.sendLogs(ctx, reply.LogsRequest)
 	}
 	a.onBackup(ctx, reply.Backup)
+	a.onRestore(ctx, reply.Restore)
 	// a new version waits for any install to finish
 	if reply.AgentSha256 != "" && a.installing == nil {
 		if err := a.selfUpdate(ctx, reply.AgentSha256); err != nil {
@@ -132,7 +137,7 @@ func (a *agent) step(ctx context.Context) (time.Duration, error) {
 		wait = time.Duration(reply.IntervalSeconds) * time.Second
 	}
 	d := reply.Desired
-	if a.installing != nil || d == nil || d.Revision == applied || (d.Revision == a.failedRevision && time.Since(a.failedAt) < retryApplyAfter) {
+	if a.installing != nil || a.restore.isBusy() || d == nil || d.Revision == applied || (d.Revision == a.failedRevision && time.Since(a.failedAt) < retryApplyAfter) {
 		return wait, nil
 	}
 	done := make(chan applyResult, 1)

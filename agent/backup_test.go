@@ -21,13 +21,13 @@ func TestPlanForget(t *testing.T) {
 		snap("e1", "b4", "2026-12-23"), snap("e2", "b4", "2026-12-23"), // the new one
 		{ID: "x", Tags: []string{"mine"}}, // not ours
 	}
-	got := planForget(snaps, "b4", "2026-12-23", 2)
+	got := planForget(snaps, "b4", "2026-12-23", 2, false, "")
 	sort.Strings(got)
 	want := []string{"a1", "a2", "d1", "d2"} // c1 is the second newest day: kept
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v want %v", got, want)
 	}
-	got = planForget(snaps, "b4", "2026-12-23", 1)
+	got = planForget(snaps, "b4", "2026-12-23", 1, false, "")
 	sort.Strings(got)
 	if want := []string{"a1", "a2", "c1", "d1", "d2"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("keep 1: got %v want %v", got, want)
@@ -93,5 +93,36 @@ func TestBackupFailureRemovesNothing(t *testing.T) {
 		if strings.Contains(c, "forget") {
 			t.Fatalf("removed something after a failure: %s", c)
 		}
+	}
+}
+
+func safe(id, backup, day string) Snapshot {
+	return Snapshot{ID: id, Tags: []string{"day:" + day, "backup:" + backup, "kind:safety"}}
+}
+
+func TestPlanForgetSafety(t *testing.T) {
+	snaps := []Snapshot{
+		snap("r1", "b1", "2026-12-23"),  // today's regular backup (the one being restored)
+		safe("s0", "sb0", "2026-12-20"), // an old safety backup
+		safe("s1", "sb1", "2026-12-23"), // the new safety backup
+		safe("s2", "sb2", "2026-12-10"), // very old safety backup
+	}
+	// a safety backup replaces older safety backups only, and never the regular one
+	got := planForget(snaps, "sb1", "2026-12-23", 7, true, "b1")
+	sort.Strings(got)
+	if want := []string{"s0", "s2"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+	// a regular backup leaves a recent safety backup alone, and drops one older than a week
+	got = planForget(snaps, "b9", "2026-12-23", 7, false, "")
+	sort.Strings(got)
+	if want := []string{"r1", "s2"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("regular: got %v want %v", got, want)
+	}
+	// the backup being restored is protected even when it is a safety backup
+	got = planForget(snaps, "sb9", "2026-12-23", 7, true, "sb0")
+	sort.Strings(got)
+	if want := []string{"s1", "s2"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("protect: got %v want %v", got, want)
 	}
 }

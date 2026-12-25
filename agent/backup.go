@@ -26,6 +26,10 @@ type BackupRequest struct {
 	Repo      string            `json:"repo"`
 	Env       map[string]string `json:"env"`
 	Password  string            `json:"password"`
+	// Safety: taken before a restore; kept apart from the one-a-day rule
+	Safety bool `json:"safety,omitempty"`
+	// Protect: a backup whose snapshots must survive this run (the one being restored)
+	Protect string `json:"protect,omitempty"`
 }
 
 // BackupReport is what we say back, in every heartbeat, until the API stops asking for that backup.
@@ -53,12 +57,37 @@ func tagValue(s Snapshot, key string) string {
 	return ""
 }
 
-// planForget says which snapshots to remove once backup `current` of `day` succeeded: the day's other backups (one
-// backup a day), and every backup of days older than the newest keepDays. Snapshots we did not tag are never touched.
-func planForget(snaps []Snapshot, current, day string, keepDays int) []string {
+// safetyKeep is how long a safety backup (taken before a restore) is kept.
+const safetyKeep = 7 * 24 * time.Hour
+
+func isSafety(s Snapshot) bool { return tagValue(s, "kind") == "safety" }
+
+// planForget says which snapshots to remove once backup `current` of `day` succeeded.
+// A regular backup removes the day's other regular backups (one backup a day) and every regular backup of days older
+// than the newest keepDays. A safety backup removes the previous safety backups instead, except the one being
+// restored (`protect`). Safety snapshots older than a week go either way. Snapshots we did not tag are never touched.
+func planForget(snaps []Snapshot, current, day string, keepDays int, safety bool, protect string) []string {
+	var out []string
+	today, _ := time.Parse("2006-01-02", day)
+	for _, s := range snaps {
+		b, d := tagValue(s, "backup"), tagValue(s, "day")
+		if b == "" || d == "" || b == current || b == protect || !isSafety(s) {
+			continue
+		}
+		old := false
+		if t, err := time.Parse("2006-01-02", d); err == nil && !today.IsZero() {
+			old = today.Sub(t) > safetyKeep
+		}
+		if safety || old {
+			out = append(out, s.ID)
+		}
+	}
+	if safety {
+		return out
+	}
 	days := map[string]bool{day: true}
 	for _, s := range snaps {
-		if d := tagValue(s, "day"); d != "" {
+		if d := tagValue(s, "day"); d != "" && !isSafety(s) {
 			days[d] = true
 		}
 	}
@@ -76,10 +105,9 @@ func planForget(snaps []Snapshot, current, day string, keepDays int) []string {
 			keep[d] = true
 		}
 	}
-	var out []string
 	for _, s := range snaps {
 		b, d := tagValue(s, "backup"), tagValue(s, "day")
-		if b == "" || d == "" || b == current {
+		if b == "" || d == "" || b == current || isSafety(s) {
 			continue
 		}
 		if d == day || !keep[d] {
@@ -201,6 +229,9 @@ func (r *backupRunner) do(ctx context.Context, q BackupRequest) (BackupReport, e
 		env = append(env, k+"="+v)
 	}
 	env = append(env, "RESTIC_PASSWORD="+q.Password, "RESTIC_REPOSITORY="+q.Repo)
+	if r.progress == nil {
+		r.progress = func(string) {}
+	}
 	r.progress("prepare")
 	// restic is installed on first use, then kept
 	if _, err := r.run(ctx, nil, "restic", "version"); err != nil {
@@ -217,13 +248,16 @@ func (r *backupRunner) do(ctx context.Context, q BackupRequest) (BackupReport, e
 	}
 	r.progress("upload")
 	tags := "day:" + q.Day + ",backup:" + q.ID
+	if q.Safety {
+		tags += ",kind:safety"
+	}
 	var ids []string
 	for _, v := range q.Volumes {
 		path, err := volumePath(ctx, r.run, v)
 		if err != nil {
 			return rep, err
 		}
-		args := []string{"backup", "--json", "--read-concurrency", "1", "--tag", tags, "--host", "app", path}
+		args := []string{"backup", "--json", "--read-concurrency", "1", "--tag", tags + ",vol:" + v, "--host", "app", path}
 		name, full := lowPriority("restic", args)
 		out, err := r.run(ctx, env, name, full...)
 		if err != nil {
@@ -240,7 +274,7 @@ func (r *backupRunner) do(ctx context.Context, q BackupRequest) (BackupReport, e
 		if d != "postgres" {
 			return rep, fmt.Errorf("database type %q is not supported", d)
 		}
-		out, err := r.dump(ctx, env, []string{}, "postgres", tags)
+		out, err := r.dump(ctx, env, []string{}, "postgres", tags+",db:postgres")
 		if err != nil {
 			return rep, err
 		}
@@ -261,7 +295,7 @@ func (r *backupRunner) do(ctx context.Context, q BackupRequest) (BackupReport, e
 	if out, err := r.run(ctx, env, "restic", "snapshots", "--json"); err == nil {
 		var snaps []Snapshot
 		if json.Unmarshal(out, &snaps) == nil {
-			if drop := planForget(snaps, q.ID, q.Day, q.KeepDays); len(drop) > 0 {
+			if drop := planForget(snaps, q.ID, q.Day, q.KeepDays, q.Safety, q.Protect); len(drop) > 0 {
 				if _, err := r.run(ctx, env, "restic", append([]string{"forget", "--prune"}, drop...)...); err != nil {
 					fmt.Fprintf(os.Stderr, "backup tidy: %v\n", err)
 				}

@@ -99,25 +99,27 @@ export function BackupsTab({ i, now }: { i: Instance; now: number | null }) {
                           {b.error && <span className="ml-3 whitespace-normal text-dim">{b.error}</span>}
                         </td>
                         <td className={`${td} pr-0 text-right`}>
-                          {b.status === "done" && !ORDERS_ONLY && (
-                          <span className="inline-flex gap-2">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              aria-label={`Download backup from ${now ? dayTimeInline(b.at, now) : b.at}`}
-                              onClick={() =>
-                                instanceActions.downloadBackup(i.id, b.id).then(
-                                  () => toast(`Downloading ${size(b.sizeMb)} archive (.tar.gz). The link works for 15 minutes.`, "info"),
-                                  (e) => toast(errText(e), "bad"),
-                                )
-                              }
-                            >
-                              <Download strokeWidth={1.6} /> Download
-                            </Button>
-                            <Button variant="ghost" size="sm" disabled={busy || i.status === "suspended"} onClick={() => setRestoring(b)}>
-                              <History strokeWidth={1.6} /> Restore
-                            </Button>
-                          </span>
+                          {b.status === "done" && (
+                            <span className="inline-flex gap-2">
+                              {!ORDERS_ONLY && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label={`Download backup from ${now ? dayTimeInline(b.at, now) : b.at}`}
+                                  onClick={() =>
+                                    instanceActions.downloadBackup(i.id, b.id).then(
+                                      () => toast(`Downloading ${size(b.sizeMb)} archive (.tar.gz). The link works for 15 minutes.`, "info"),
+                                      (e) => toast(errText(e), "bad"),
+                                    )
+                                  }
+                                >
+                                  <Download strokeWidth={1.6} /> Download
+                                </Button>
+                              )}
+                              <Button variant="ghost" size="sm" disabled={busy || i.status === "suspended"} onClick={() => setRestoring(b)}>
+                                <History strokeWidth={1.6} /> Restore
+                              </Button>
+                            </span>
                           )}
                         </td>
                       </tr>

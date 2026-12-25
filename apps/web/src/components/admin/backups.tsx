@@ -73,7 +73,7 @@ export function AdminBackups() {
                       <td className={td}>{b.instanceName}</td>
                       <td className={td}>{now ? dayTime(b.at, now) : ""}</td>
                       <td className={`${td} font-mono tabular-nums`}>{b.status === "done" ? size(b.sizeMb) : "-"}</td>
-                      <td className={`${td} text-dim`}>{b.kind === "manual" ? "Manual" : "Daily"}</td>
+                      <td className={`${td} text-dim`}>{b.kind === "manual" ? "Manual" : b.kind === "before-restore" ? "Before restore" : "Daily"}</td>
                       <td className={cn(td, "whitespace-normal")}>
                         <StatusTag tone={b.status === "done" ? "ok" : b.status === "failed" ? "bad" : "info"} text={b.status === "done" ? "Done" : b.status === "failed" ? "Failed" : "Running"} />
                         {b.error && <span className="ml-3 text-dim">{b.error}</span>}

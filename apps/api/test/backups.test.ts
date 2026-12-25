@@ -135,6 +135,66 @@ test("a manual backup goes to the agent, is reported, and replaces the day's old
   assert.equal((await call<Backup[]>("GET", `/instances/${id}/backups`, undefined, { "x-org": "org_other" })).status, 404);
 });
 
+test("restore: team admins only, refused when it cannot work, safety backup first, reported step by step", async () => {
+  await db.delete(instanceJobs).where(eq(instanceJobs.instanceId, id));
+  await db.delete(backups).where(eq(backups.instanceId, id));
+  const row = (n: string, extra: Partial<typeof backups.$inferInsert> = {}) => ({ id: `bk_${n}_${run}`, instanceId: id, kind: "manual" as const, status: "done" as const, day: "2026-12-20", appVersion: "1.2", ...extra });
+  await db.insert(backups).values([row("good"), row("failed", { status: "failed" }), row("old", { appVersion: "0.9" })]);
+  const url = (n: string) => `/instances/${id}/backups/bk_${n}_${run}/restore`;
+
+  assert.equal((await call("POST", url("good"), undefined, { "x-role": "member" })).status, 403, "members cannot");
+  assert.equal((await call("POST", url("good"), undefined, { "x-org": "org_other" })).status, 404, "not someone else's");
+  assert.equal((await call("POST", `/instances/${id}/backups/nope/restore`)).status, 404);
+  assert.equal((await call("POST", url("failed"))).status, 409, "only a finished backup");
+  const old = await call<{ error: string }>("POST", url("old"));
+  assert.deepEqual([old.status, /version/.test(old.body.error)], [409, true]);
+
+  // a restore: the safety backup row and the job exist, the agent is told what to do
+  const started = await call<{ id: string; kind: string; steps: { label: string }[] }>("POST", url("good"));
+  assert.deepEqual([started.status, started.body.kind, started.body.steps.length], [200, "restore", 6]);
+  assert.equal((await call("POST", url("good"))).status, 409, "one thing at a time");
+  const beat = await agent(token, { stats });
+  assert.deepEqual([beat.restore.id, beat.restore.backupId, beat.restore.volumes, beat.restore.keepDays], [started.body.id, `bk_good_${run}`, ["data"], 7]);
+  assert.equal(beat.backup, null);
+  assert.deepEqual([beat.restore.env.AWS_SECRET_ACCESS_KEY, beat.restore.password.length >= 32], [SECRET, true]);
+
+  const rows = async () => (await db.select().from(backups).where(eq(backups.instanceId, id))).map((b) => [b.kind, b.status]).sort();
+  assert.deepEqual(await rows(), [["manual", "done"], ["manual", "done"], ["manual", "failed"], ["before-restore", "running"]].sort());
+  await agent(token, { stats, restore: { id: started.body.id, state: "running", step: "stop", safetySnapshotIds: ["sf1"], safetyBytes: 3 * 1024 * 1024 } });
+  let job = (await db.select().from(instanceJobs).where(eq(instanceJobs.id, started.body.id)))[0];
+  assert.deepEqual(job.steps.map((x) => x.state), ["done", "running", "pending", "pending", "pending", "pending"]);
+  assert.ok((await rows()).some((r) => r[0] === "before-restore" && r[1] === "done"), "safety backup is kept as soon as it is safe");
+
+  await agent(token, { stats, restore: { id: started.body.id, state: "done", step: "start" } });
+  job = (await db.select().from(instanceJobs).where(eq(instanceJobs.id, started.body.id)))[0];
+  assert.deepEqual([job.status, job.steps.map((x) => x.state).join(" ")], ["running", "done done done done done running"], "the worker closes it when the app answers");
+  assert.equal((await agent(token, { stats })).restore, null, "no longer asked");
+
+  // the safety backup shows in the list, and a regular backup the same day leaves it alone
+  const list = (await call<Backup[]>("GET", `/instances/${id}/backups`)).body;
+  assert.ok(list.some((b) => b.kind === "before-restore" && b.status === "done"));
+  await db.update(instanceJobs).set({ status: "done" }).where(eq(instanceJobs.id, started.body.id));
+});
+
+test("restore: a failure before the app is touched says so, a later one leaves the app stopped and says so", async () => {
+  const [good] = await db.select().from(backups).where(eq(backups.id, `bk_good_${run}`));
+  const attempt = async (step: string) => {
+    const r = await call<{ id: string }>("POST", `/instances/${id}/backups/${good.id}/restore`);
+    assert.equal(r.status, 200);
+    await agent(token, { stats });
+    await agent(token, { stats, restore: { id: r.body.id, state: "failed", step, error: "disk exploded" } });
+    const job = (await db.select().from(instanceJobs).where(eq(instanceJobs.id, r.body.id)))[0];
+    assert.equal((await db.select().from(servers).where(eq(servers.instanceId, id)))[0].restoreRequest, null);
+    return job;
+  };
+  const early = await attempt("safety");
+  assert.deepEqual([early.status, /Nothing was changed/.test(early.note ?? "")], ["failed", true]);
+  const late = await attempt("files");
+  assert.deepEqual([late.status, /app is stopped/.test(late.note ?? "")], ["failed", true]);
+  assert.equal(late.steps.filter((x) => x.state === "failed").length, 1);
+  assert.ok(!JSON.stringify(late).includes("disk exploded"), "the agent's raw error stays out of the customer's job");
+});
+
 test("no backup while the app is stopped or storage is missing", async () => {
   await db.update(instances).set({ power: "off" }).where(eq(instances.id, id));
   assert.equal((await call("POST", `/instances/${id}/backups`)).status, 409);
