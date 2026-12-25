@@ -113,7 +113,7 @@ Each step: short spec (screens, states, data/API shape, "done when" checklist) a
 **Phase 5: Operations**
 - [x] 5.0 Hardening before backups (2026-12-23): agent self-update (built, unit-tested; not yet seen on a real server), and `apps/api/test/web-wiring.test.ts` fails when a web call with a real API route is left on the mock. Still open: Admin > Users / Instances / Jobs on real data
 - 5.1 Environment variables
-- [x] 5.2 Manual and daily backups (restic from the agent straight to S3-compatible storage, set in Admin > Backups; one backup a day). Built and tested with mocks and unit tests (2026-12-24); real-server run against real storage still to do. Restore is 5.3
+- [x] 5.2 Manual and daily backups (restic from the agent straight to S3-compatible storage, set in Admin > Backups; one backup a day). Built 2026-12-24. Real run 2026-12-26 on two 1 GB servers against R2: 6 GB backed up in 294 s with free disk and memory unchanged (nothing staged), automatic backup picked up by the worker, a second same-day backup replaced the first (rows and snapshots), the database dump read back. Servers, DNS and test objects removed. Restore is 5.3
 - 5.3 Restore (with preview of what gets overwritten)
 - 5.4 Update with snapshot and rollback, maintenance windows, gradual rollout, new-version watcher
 - 5.5 Custom domain connect

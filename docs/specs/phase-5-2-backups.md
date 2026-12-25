@@ -1,6 +1,6 @@
 # 5.2 Backups
 
-Status: built (2026-12-24), signed off to build. Not yet run on a real server against real storage. The tab does not yet say "skipped" for a stopped app (Back up now says why it cannot run). Restore is 5.3 and is not part of this step.
+Status: built (2026-12-24), signed off to build. Run on real servers against R2 on 2026-12-26 (see PLAN.md). The tab does not yet say "skipped" for a stopped app (Back up now says why it cannot run). Restore is 5.3 and is not part of this step.
 
 ## What the customer gets
 - A daily backup of the app's data, kept for a number of days. **At most one backup per day** (see "One backup a day"). On by default once storage is set up.

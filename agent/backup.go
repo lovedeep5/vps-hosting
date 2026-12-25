@@ -208,6 +208,8 @@ func (r *backupRunner) do(ctx context.Context, q BackupRequest) (BackupReport, e
 			return rep, fmt.Errorf("restic could not be installed: %v", err)
 		}
 	}
+	// locks left by a crashed run would block the tidy step; this removes only stale ones
+	_, _ = r.run(ctx, env, "restic", "unlock")
 	if _, err := r.run(ctx, env, "restic", "cat", "config"); err != nil {
 		if _, err := r.run(ctx, env, "restic", "init"); err != nil {
 			return rep, fmt.Errorf("the storage did not accept the backup folder: %v", err)
