@@ -207,7 +207,7 @@ export async function reportRestore(db: Db, serverId: string, r: RestoreReport, 
       return;
     }
     // the agent has put everything back and started the app: the worker closes the job when it answers
-    await tx.update(instanceJobs).set({ steps: job.steps.map((s, n) => ({ ...s, state: n < job.steps.length - 1 ? ("done" as const) : ("running" as const) })) }).where(eq(instanceJobs.id, job.id));
+    await tx.update(instanceJobs).set({ steps: job.steps.map((s, n) => ({ ...s, state: n < job.steps.length - 1 ? ("done" as const) : ("running" as const) })), waitingSince: new Date(now) }).where(eq(instanceJobs.id, job.id));
     await tx.update(servers).set({ restoreRequest: null }).where(eq(servers.id, serverId));
   });
 }

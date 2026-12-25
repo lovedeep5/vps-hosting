@@ -29,7 +29,11 @@ export async function lifecycle(db: Db, opts: AddressOptions) {
         healthy = status !== null && status < 400;
       }
       const finished = kind === "stop" ? followed : healthy;
-      if (!finished && now - job.startedAt.getTime() < GIVE_UP_MS) {
+      // a restore of a big backup can take hours: the agent is trusted to report (a day at most, see failStaleBackups);
+      // only the wait for the app to answer is timed, from when the agent said it was done
+      if (kind === "restore" && !followed) continue;
+      const since = kind === "restore" ? (job.waitingSince ?? job.startedAt).getTime() : job.startedAt.getTime();
+      if (!finished && now - since < GIVE_UP_MS) {
         // the agent has done its part: show the health check as the step in progress
         if (followed && kind !== "stop" && kind !== "restore") await db.update(instanceJobs).set({ steps: job.steps.map((x, n) => ({ ...x, state: n === 0 ? ("done" as const) : ("running" as const) })) }).where(eq(instanceJobs.id, job.id));
         continue;

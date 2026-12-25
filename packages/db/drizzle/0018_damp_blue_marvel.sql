@@ -1,0 +1,1 @@
+ALTER TABLE "instance_jobs" ADD COLUMN "waiting_since" timestamp with time zone;

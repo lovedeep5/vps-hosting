@@ -93,13 +93,15 @@ test("a restore is closed when the app answers again, and failed when it does no
   const done = await job();
   assert.deepEqual([done.status, done.steps.every((x) => x.state === "done")], ["done", true]);
 
-  await db.insert(instanceJobs).values({ id: `job_rs2_${run}`, instanceId: id, kind: "restore", steps, startedAt: new Date(start) });
+  // started three hours ago, the agent said it was done 11 minutes ago, and the app still does not answer
+  await db.insert(instanceJobs).values({ id: `job_rs2_${run}`, instanceId: id, kind: "restore", steps, startedAt: new Date(start - 3 * 3600_000), waitingSince: new Date(start) });
   await lifecycle(db, { only: [id], reach: async () => null, now: () => start + 11 * 60_000 });
   const failed = (await db.select().from(instanceJobs).where(eq(instanceJobs.id, `job_rs2_${run}`)))[0];
   assert.deepEqual([failed.status, /did not answer/.test(failed.note ?? "")], ["failed", true]);
 
   // a restore the agent has not finished yet is left alone
-  await db.insert(instanceJobs).values({ id: `job_rs3_${run}`, instanceId: id, kind: "restore", steps: steps.map((x, n) => ({ ...x, state: n === 0 ? ("running" as const) : ("pending" as const) })), startedAt: new Date(start) });
-  await lifecycle(db, { only: [id], reach: async () => 200, now: () => start + 30_000 });
+  // (even after hours: a big restore is still copying data)
+  await db.insert(instanceJobs).values({ id: `job_rs3_${run}`, instanceId: id, kind: "restore", steps: steps.map((x, n) => ({ ...x, state: n === 2 ? ("running" as const) : n < 2 ? ("done" as const) : ("pending" as const) })), startedAt: new Date(start) });
+  await lifecycle(db, { only: [id], reach: async () => 200, now: () => start + 5 * 3600_000 });
   assert.equal((await db.select().from(instanceJobs).where(eq(instanceJobs.id, `job_rs3_${run}`)))[0].status, "running");
 });

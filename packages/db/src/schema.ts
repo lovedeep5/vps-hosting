@@ -414,6 +414,8 @@ export const instanceJobs = pgTable(
     steps: jsonb("steps").$type<{ label: string; state: "pending" | "running" | "done" | "failed" }[]>().notNull(),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
+    /** a restore: when the agent finished its part and the app was asked to start (the wait for the health check begins here) */
+    waitingSince: timestamp("waiting_since", { withTimezone: true }),
     /** shown to the customer instead of the usual text, e.g. while setup waits */
     note: text("note"),
   },
